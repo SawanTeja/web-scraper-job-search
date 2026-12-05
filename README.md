@@ -192,15 +192,12 @@ web-scraper-job-search/
 │   │   ├── __init__.py
 │   │   ├── ats_parser.py           # ATS platform & company identifier detection
 │   │   ├── ats_scraper.py          # Multi-threaded direct ATS scraping engine
-│   │   ├── company_crawler.py      # ATS company discovery crawler (Workday, Greenhouse, etc.)
-│   │   ├── keka_scraper.py         # Keka and Indian tech startup ATS scraper
 │   │   └── intern_scraper_fast.py  # Google Playwright scraper (--pace fast|medium|overnight)
 │   └── gui/
 │       ├── __init__.py
 │       └── gui.py                  # Linux GTK4 GUI dashboard (Search, Ranks, ATS Manager)
 ├── tests/
 │   ├── test_ats_parser.py          # Unit tests for ATS parser
-│   ├── test_company_crawler.py     # Unit tests for company discovery crawler
 │   ├── test_db.py                  # Unit tests for SQLite DB operations & tombstones
 │   ├── test_groq_limits.py         # Unit tests for Groq key rotation & fallback model
 │   ├── test_gui_search.py          # Unit tests for GUI keyword search matching
@@ -217,7 +214,7 @@ web-scraper-job-search/
 
 ## Running the Automated Tests
 
-Run the full automated test suite (35 tests covering database operations, ATS parsing, company crawler, Groq multi-key rotation, deterministic filters, and GUI search logic):
+Run the full automated test suite (covering database operations, ATS parsing, Groq multi-key rotation, deterministic filters, and GUI search logic):
 
 ```bash
 python main.py --test
