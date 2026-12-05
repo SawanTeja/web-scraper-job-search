@@ -149,6 +149,18 @@ ATS_PATTERNS = [
             "job_id": m.group(2) if m.lastindex >= 2 else None,
         }
     ),
+    # Workable (subdomain): <company>.workable.com/jobs/<job_id>
+    (
+        "workable",
+        re.compile(r"https?://(?!(?:www|resources|help|support|apply|stories|api|static)\.)([a-zA-Z0-9\-]+)\.workable\.com(?:/(?:jobs|j)?(?:/([a-zA-Z0-9]+))?)?", re.I),
+        lambda m: {
+            "ats_platform": "workable",
+            "identifier": m.group(1).lower(),
+            "company_name": m.group(1).replace("-", " ").replace("_", " ").title(),
+            "career_url": f"https://apply.workable.com/{m.group(1).lower()}",
+            "job_id": m.group(2) if m.lastindex >= 2 else None,
+        }
+    ),
     # iCIMS: <company>.icims.com/jobs/<job_id>/...
     (
         "icims",
@@ -510,11 +522,7 @@ def batch_test_and_extract_companies(conn=None, max_workers: int = 25, limit: in
     - Returns (new_companies_added, total_companies).
     """
     from concurrent.futures import ThreadPoolExecutor
-    import sqlite3
-    try:
-        from src.core.db import get_conn, save_company, get_company_count, get_all_companies
-    except ImportError:
-        from db import get_conn, save_company, get_company_count, get_all_companies
+    from src.core.db import get_conn, save_company, get_company_count, get_all_companies
 
     close_after = conn is None
     if conn is None:
@@ -584,7 +592,6 @@ def batch_test_and_extract_companies(conn=None, max_workers: int = 25, limit: in
 
 
 if __name__ == "__main__":
-    import sys
     limit_arg = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else None
     print("="*60)
     print("⚡ DETERMINISTIC ATS URL TESTER & COMPANY EXTRACTOR")

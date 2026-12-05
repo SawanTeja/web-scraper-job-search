@@ -24,11 +24,11 @@ import argparse
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import urllib.request
+
 _SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _ROOT_DIR = os.path.abspath(os.path.join(_SRC_DIR, ".."))
-_RANKING_DIR = os.path.join(_SRC_DIR, "ranking")
-_CORE_DIR = os.path.join(_SRC_DIR, "core")
-for _p in [_SRC_DIR, _ROOT_DIR, _RANKING_DIR, _CORE_DIR]:
+for _p in [_SRC_DIR, _ROOT_DIR]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -37,35 +37,13 @@ try:
     HAS_HTTPX = True
 except ImportError:
     HAS_HTTPX = False
-    import urllib.request
-    import urllib.parse
 
-try:
-    from src.core.db import (
-        get_conn, init_db, insert_or_ignore_job, get_all_urls,
-        get_all_companies, get_company_count, update_company_scraped,
-        extract_companies_from_existing_jobs
-    )
-    from src.scrapers.ats_parser import parse_ats_info, clean_company_name_from_title
-except ImportError:
-    from db import (
-        get_conn, init_db, insert_or_ignore_job, get_all_urls,
-        get_all_companies, get_company_count, update_company_scraped,
-        extract_companies_from_existing_jobs
-    )
-    from ats_parser import parse_ats_info, clean_company_name_from_title
-
-try:
-    from src.ranking.job_filter import clean_location_input
-except ImportError:
-    try:
-        from ranking.job_filter import clean_location_input
-    except ImportError:
-        try:
-            from job_filter import clean_location_input
-        except ImportError:
-            def clean_location_input(loc):
-                return loc or ""
+from src.core.db import (
+    get_conn, init_db, get_all_urls,
+    get_all_companies, get_company_count,
+    extract_companies_from_existing_jobs
+)
+from src.ranking.job_filter import clean_location_input
 
 # Tech/Engineering/Intern filter keywords (matches typical tech candidate roles)
 TECH_KEYWORDS = [
@@ -949,7 +927,7 @@ def run_ats_scraper(filter_tech: bool = False,
 
     # Deterministically resolve unparsed URLs in database (0 AI tokens)
     try:
-        from ats_parser import batch_test_and_extract_companies
+        from src.scrapers.ats_parser import batch_test_and_extract_companies
         batch_test_and_extract_companies(conn=conn, limit=200)
     except Exception as e:
         print(f"URL pre-parse note: {e}")

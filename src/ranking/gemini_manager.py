@@ -12,7 +12,6 @@ import os
 import re
 import json
 import asyncio
-from dotenv import load_dotenv
 
 try:
     from google import genai
@@ -107,10 +106,6 @@ class GeminiManager:
 
         idx = self.current_key_idx % len(self.clients)
         return self.clients[idx], idx + 1
-
-    def get_client(self):
-        client, _ = self.get_client_for_worker()
-        return client
 
     def get_current_key_num(self) -> int:
         """Returns the 1-based key number that will be used for the next call."""

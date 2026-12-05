@@ -18,14 +18,6 @@ DEFAULT_CSV = os.path.join(ROOT_DIR, "companies_sorted.csv")
 BACKUP_CSV = os.path.join(ROOT_DIR, "companies_sorted.csv.bak")
 DB_FILE = os.path.join(ROOT_DIR, "jobs_db.sqlite")
 
-BLACKLIST_SLUGS = {
-    "login", "signin", "auth", "static", "assets", "embed", "api", "jobs",
-    "careers", "search", "apply", "wday", "en-us", "error", "help", "support",
-    "terms", "privacy", "cookie", "default", "www", "test", "demo", "sample",
-    "undefined", "null", "job", "career", "portal", "home", "index", "staging",
-    "about", "team", "corp", "company", "admin", "mail", "email", "blog"
-}
-
 GENERIC_WORDS = {
     "services", "inc", "incorporated", "corp", "corporation", "llc", "ltd",
     "limited", "group", "company", "co", "technologies", "tech", "technology",

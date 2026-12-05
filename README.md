@@ -25,7 +25,7 @@ An autonomous web scraper and job application tracking system that searches for 
   - Live filter tabs: `ALL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`, `IGNORE`.
   - **Instant Keyword Search**: Debounced search across titles, companies, locations, and descriptions.
   - One-click application status management: `Fresh`, `Applied`, `Ongoing`, `Rejected`, and `NA`.
-  - **Saved Companies Manager**: Browse, search, add, platform filter, or seed top tech company career boards.
+  - **Saved Companies Manager**: Browse, search, add, or platform-filter company career boards.
   - **Live API Quotas Dialog**: Inspect remaining tokens, requests, and reset timers across all Groq keys.
   - Batch rendering for smooth, responsive scrolling across thousands of jobs.
 - **High-Performance SQLite Storage**: Local data stored in `jobs_db.sqlite` with WAL mode for concurrent operations and deleted URL tombstoning to prevent re-scraping dismissed jobs. Database files are fully git-ignored.
@@ -108,7 +108,7 @@ From the GUI you can:
 - **Search Keywords**: Use the top search box in *Fresh Jobs* to search `intern`, `backend`, `react`, company name, etc.
 - **Filter by Rank**: Toggle between `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`, and `IGNORE`.
 - **🏢 Scrape Companies**: Run high-speed ATS board scraping across your saved company pool.
-- **📋 Saved Companies**: Browse, search, add, or seed 45+ top tech company career boards.
+- **📋 Saved Companies**: Browse, search, add, or extract company career boards.
 - **⚡ Smart Tier Filter**: Run instant 0-token pre-filtering with live terminal logs.
 - **🔑 API Limits**: Inspect live remaining tokens, requests, and daily usage across all keys.
 - **Priority Sorting Tab**: Run Stage 1, Stage 2, Stage 3, or the Full Auto Pipeline with your chosen AI Ranking Scope.
@@ -131,9 +131,8 @@ All components can be triggered directly via `main.py`:
 | `python main.py --rank` | **Full Pipeline** | Runs Stage 1 ➔ Stage 2 ➔ Stage 3 in a continuous stream pipeline |
 | `python main.py --rank --tier1-only` | **Tier 1 Only Pipeline** | Restricts AI ranking to Tier 1 early career / intern roles to save tokens |
 | `python main.py --limits` | **Groq Quota Inspector** | Live RPD / TPM / TPD quota monitor across all configured Groq keys |
-| `python main.py --seed` | **Seed Companies** | Populates ATS company pool with top tech company boards |
 | `python main.py --backfill` | **Backfill Companies** | Discovers and adds ATS companies from existing database jobs |
-| `python main.py --test` | **Run Test Suite** | Runs automated test suite (35 unit tests) |
+| `python main.py --test` | **Run Test Suite** | Runs automated unit test suite |
 
 #### Advanced Crawler Options:
 ```bash
@@ -180,22 +179,22 @@ web-scraper-job-search/
 ├── src/
 │   ├── core/
 │   │   ├── __init__.py
-│   │   └── db.py                   # SQLite database (WAL mode, migrations, tombstones)
+│   │   ├── db.py                   # SQLite database (WAL mode, migrations, tombstones)
+│   │   └── process_manager.py      # Background process lifecycle & stop-flag management
 │   ├── ranking/
 │   │   ├── __init__.py
+│   │   ├── gemini_manager.py       # Gemini multi-key / multi-model JD extractor
 │   │   ├── groq_limits.py          # Parallel live Groq quota & rate-limit checker
+│   │   ├── groq_tracker.py         # Persistent daily Groq token usage tracker
 │   │   ├── job_filter.py           # Deterministic 0-token pre-filter & deep JD filter
-│   │   ├── rank_internships.py     # 3-Stage Groq LLM ranking pipeline & circular key rotation
-│   │   └── reset_ranks.py          # Rank reset utility
+│   │   └── rank_internships.py     # 3-Stage Gemini/Groq LLM ranking pipeline & circular key rotation
 │   ├── scrapers/
 │   │   ├── __init__.py
 │   │   ├── ats_parser.py           # ATS platform & company identifier detection
 │   │   ├── ats_scraper.py          # Multi-threaded direct ATS scraping engine
 │   │   ├── company_crawler.py      # ATS company discovery crawler (Workday, Greenhouse, etc.)
 │   │   ├── keka_scraper.py         # Keka and Indian tech startup ATS scraper
-│   │   ├── intern_scraper.py       # Google Playwright scraper (Standard)
-│   │   ├── intern_scraper_fast.py  # Google Playwright scraper (Fast)
-│   │   └── intern_scraper_overnight.py # Google Playwright scraper (Overnight batch)
+│   │   └── intern_scraper_fast.py  # Google Playwright scraper (--pace fast|medium|overnight)
 │   └── gui/
 │       ├── __init__.py
 │       └── gui.py                  # Linux GTK4 GUI dashboard (Search, Ranks, ATS Manager)

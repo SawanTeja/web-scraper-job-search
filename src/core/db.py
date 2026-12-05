@@ -34,8 +34,6 @@ def get_conn(db_path=None):
 # ──────────────────────────────────────────────
 #  Schema
 # ──────────────────────────────────────────────
-#  Schema
-# ──────────────────────────────────────────────
 def init_db(conn=None):
     """Create the jobs and companies tables if they don't exist, and add new columns."""
     close_after = conn is None
@@ -102,25 +100,6 @@ def init_db(conn=None):
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_deleted_urls ON deleted_urls(url)")
 
-        # Scraper checkpoints: stores progress so scrapers can resume where they left off
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS scraper_checkpoints (
-                scraper_name    TEXT PRIMARY KEY,
-                site            TEXT,
-                query_term      TEXT,
-                page_start      INTEGER DEFAULT 0,
-                updated_at      TEXT
-            )
-        """)
-
-        # Excluded ATS sites: sites the user wishes to skip in search queries
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS excluded_ats_sites (
-                site            TEXT PRIMARY KEY,
-                created_at      TEXT
-            )
-        """)
-
         conn.commit()
     except sqlite3.OperationalError as e:
         print(f"⚠️ [DB Notice] Database busy during init_db: {e}")
@@ -135,12 +114,6 @@ def init_db(conn=None):
 # ──────────────────────────────────────────────
 #  Read helpers
 # ──────────────────────────────────────────────
-def job_exists(url, conn):
-    """Return True if a job URL already exists in the DB or was previously deleted."""
-    row = conn.execute("SELECT 1 FROM jobs WHERE url=? UNION SELECT 1 FROM deleted_urls WHERE url=?", (url, url)).fetchone()
-    return row is not None
-
-
 def get_all_urls(conn):
     """Return a set of all URLs currently in the DB or previously deleted/ignored (so scrapers skip them)."""
     rows = conn.execute("SELECT url FROM jobs UNION SELECT url FROM deleted_urls").fetchall()
@@ -258,7 +231,7 @@ def load_db(conn=None, status=None, exclude_na=False):
 # ──────────────────────────────────────────────
 #  Company helpers
 # ──────────────────────────────────────────────
-def save_company(name, ats_platform, identifier, career_url, conn=None):
+def save_company(name, ats_platform, identifier, career_url, conn=None, job_count=None):
     """
     Insert a company and its ATS platform.
     Strictly prevents duplicates: if (ats_platform, identifier) or career_url already exists,
@@ -273,14 +246,23 @@ def save_company(name, ats_platform, identifier, career_url, conn=None):
 
     # Check if already exists by (ats_platform, identifier) OR career_url
     row = conn.execute(
-        "SELECT id, name FROM companies WHERE (ats_platform=? AND identifier=?) OR career_url=?",
+        "SELECT id, name, job_count FROM companies WHERE (ats_platform=? AND identifier=?) OR career_url=?",
         (ats_platform, identifier_norm, career_url_norm)
     ).fetchone()
 
     if row:
-        # Already exists — update name if new name is cleaner, but never duplicate
+        # Already exists — update name/job_count if new info is available, but never duplicate
+        updates = []
+        params = []
         if name and (not row["name"] or row["name"] == identifier_norm.title()):
-            conn.execute("UPDATE companies SET name=? WHERE id=?", (name, row["id"]))
+            updates.append("name=?")
+            params.append(name)
+        if job_count is not None and job_count > 0:
+            updates.append("job_count=?")
+            params.append(job_count)
+        if updates:
+            params.append(row["id"])
+            conn.execute(f"UPDATE companies SET {', '.join(updates)} WHERE id=?", tuple(params))
             conn.commit()
         if close_after:
             conn.close()
@@ -288,9 +270,9 @@ def save_company(name, ats_platform, identifier, career_url, conn=None):
 
     now = datetime.now(timezone.utc).isoformat()
     conn.execute("""
-        INSERT INTO companies (name, ats_platform, identifier, career_url, created_at)
-        VALUES (?, ?, ?, ?, ?)
-    """, (name or identifier_norm.title(), ats_platform, identifier_norm, career_url_norm, now))
+        INSERT INTO companies (name, ats_platform, identifier, career_url, job_count, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (name or identifier_norm.title(), ats_platform, identifier_norm, career_url_norm, job_count, now))
     conn.commit()
     if close_after:
         conn.close()
@@ -396,13 +378,7 @@ def extract_companies_from_existing_jobs(conn=None, max_workers=25, limit=None):
     extracts company & ATS info, and populates the companies table.
     """
     from concurrent.futures import ThreadPoolExecutor
-    try:
-        from src.scrapers.ats_parser import parse_ats_info
-    except ImportError:
-        try:
-            from scrapers.ats_parser import parse_ats_info
-        except ImportError:
-            from ats_parser import parse_ats_info
+    from src.scrapers.ats_parser import parse_ats_info
 
     close_after = conn is None
     if conn is None:
@@ -458,27 +434,6 @@ def extract_companies_from_existing_jobs(conn=None, max_workers=25, limit=None):
 
 
 # ──────────────────────────────────────────────
-#  Starter Seed Companies
-# ──────────────────────────────────────────────
-STARTER_COMPANIES = []
-
-
-def seed_starter_companies(conn=None):
-    """Seed the database with popular tech ATS companies."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    added = 0
-    for name, plat, ident, url in STARTER_COMPANIES:
-        if save_company(name=name, ats_platform=plat, identifier=ident, career_url=url, conn=conn):
-            added += 1
-    if close_after:
-        conn.close()
-    return added
-
-
-
-# ──────────────────────────────────────────────
 #  Write helpers
 # ──────────────────────────────────────────────
 def insert_or_ignore_job(url, title, conn, status="New", rank="UNKNOWN",
@@ -515,42 +470,6 @@ def update_job(url, conn, **kwargs):
     conn.execute(f"UPDATE jobs SET {cols} WHERE url=?", vals)
 
 
-def save_db(db_dict, conn=None):
-    """
-    Persist an in-memory dict (old-style) back to SQLite.
-    Used by gui.py which still maintains jobs_db as a dict.
-    Only updates fields that actually changed (uses INSERT OR REPLACE).
-    """
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    for url, data in db_dict.items():
-        details = data.get("details")
-        if isinstance(details, dict):
-            details = json.dumps(details)
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO jobs
-                (url, title, status, rank, reason, added_at, details, company, ats_platform)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                url,
-                data.get("title", ""),
-                data.get("status", "New"),
-                data.get("rank", "UNKNOWN"),
-                data.get("reason", ""),
-                data.get("added_at", datetime.now(timezone.utc).isoformat()),
-                details,
-                data.get("company"),
-                data.get("ats_platform"),
-            )
-        )
-    conn.commit()
-    if close_after:
-        conn.close()
-
-
 def delete_jobs_by_rank(rank, conn=None):
     """Delete all jobs matching the given rank. Archives URLs to deleted_urls so scrapers never re-add them."""
     close_after = conn is None
@@ -562,23 +481,6 @@ def delete_jobs_by_rank(rank, conn=None):
         SELECT url, ?, 'deleted_' || rank FROM jobs WHERE rank=?
     """, (now_iso, rank))
     cur = conn.execute("DELETE FROM jobs WHERE rank=?", (rank,))
-    conn.commit()
-    if close_after:
-        conn.close()
-    return cur.rowcount
-
-
-def delete_jobs_by_status(status, conn=None):
-    """Delete all jobs matching the given status. Archives URLs to deleted_urls so scrapers never re-add them."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    now_iso = datetime.now(timezone.utc).isoformat()
-    conn.execute("""
-        INSERT OR IGNORE INTO deleted_urls (url, deleted_at, reason)
-        SELECT url, ?, 'deleted_' || status FROM jobs WHERE status=?
-    """, (now_iso, status))
-    cur = conn.execute("DELETE FROM jobs WHERE status=?", (status,))
     conn.commit()
     if close_after:
         conn.close()
@@ -626,154 +528,6 @@ def clear_everything(conn=None):
         "companies": c_companies,
         "deleted_urls": c_urls
     }
-
-
-# ──────────────────────────────────────────────
-#  Scraper Checkpoint State Persistence
-# ──────────────────────────────────────────────
-def save_scraper_checkpoint(scraper_name, site, query_term, page_start=0, conn=None):
-    """Save progress checkpoint for a scraper so it can resume after CAPTCHA/network stop."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    now = datetime.now(timezone.utc).isoformat()
-    conn.execute("""
-        INSERT INTO scraper_checkpoints (scraper_name, site, query_term, page_start, updated_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(scraper_name) DO UPDATE SET
-            site=excluded.site,
-            query_term=excluded.query_term,
-            page_start=excluded.page_start,
-            updated_at=excluded.updated_at
-    """, (scraper_name, site, query_term, page_start, now))
-    conn.commit()
-    if close_after:
-        conn.close()
-
-
-def get_scraper_checkpoint(scraper_name, conn=None):
-    """Retrieve saved progress checkpoint for a scraper, or None."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    row = conn.execute(
-        "SELECT site, query_term, page_start, updated_at FROM scraper_checkpoints WHERE scraper_name=?",
-        (scraper_name,)
-    ).fetchone()
-    if close_after:
-        conn.close()
-    if row:
-        return dict(row)
-    return None
-
-
-def clear_scraper_checkpoint(scraper_name=None, conn=None):
-    """Clear progress checkpoint for a scraper (or all scrapers if scraper_name is None)."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    if scraper_name:
-        conn.execute("DELETE FROM scraper_checkpoints WHERE scraper_name=?", (scraper_name,))
-    else:
-        conn.execute("DELETE FROM scraper_checkpoints")
-    conn.commit()
-    if close_after:
-        conn.close()
-
-
-def reset_scraper_checkpoint(scraper_name="google_fast", conn=None):
-    """Reset scraper checkpoint back to initial start state."""
-    clear_scraper_checkpoint(scraper_name, conn=conn)
-
-
-# ──────────────────────────────────────────────
-#  Excluded ATS Sites Persistence
-# ──────────────────────────────────────────────
-def get_excluded_ats_sites(conn=None):
-    """Retrieve list of ATS domains currently excluded from scraping."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS excluded_ats_sites (
-            site            TEXT PRIMARY KEY,
-            created_at      TEXT
-        )
-    """)
-    rows = conn.execute("SELECT site FROM excluded_ats_sites ORDER BY site ASC").fetchall()
-    if close_after:
-        conn.close()
-    return [r["site"] for r in rows]
-
-
-def set_excluded_ats_sites(sites, conn=None):
-    """Set the list of excluded ATS sites, replacing any previous selection."""
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS excluded_ats_sites (
-            site            TEXT PRIMARY KEY,
-            created_at      TEXT
-        )
-    """)
-    conn.execute("DELETE FROM excluded_ats_sites")
-    now = datetime.now(timezone.utc).isoformat()
-    for s in sites:
-        s_clean = s.strip().lower()
-        if s_clean:
-            conn.execute(
-                "INSERT OR REPLACE INTO excluded_ats_sites (site, created_at) VALUES (?, ?)",
-                (s_clean, now)
-            )
-    conn.commit()
-    if close_after:
-        conn.close()
-
-
-# ──────────────────────────────────────────────
-#  Migration: JSON → SQLite (run once)
-# ──────────────────────────────────────────────
-def migrate_from_json(json_path="jobs_db.json"):
-    """
-    One-time migration: reads jobs_db.json and inserts all rows into SQLite.
-    Safe to re-run — uses INSERT OR IGNORE so existing rows aren't overwritten.
-    """
-    if not os.path.exists(json_path):
-        print(f"⚠️  {json_path} not found, skipping migration.")
-        return
-
-    import json as _json
-    with open(json_path, "r", encoding="utf-8") as f:
-        old = _json.load(f)
-
-    conn = get_conn()
-    init_db(conn)
-    inserted = 0
-    for url, data in old.items():
-        details = data.get("details")
-        if isinstance(details, dict):
-            details = _json.dumps(details)
-        cur = conn.execute(
-            """
-            INSERT OR IGNORE INTO jobs
-                (url, title, status, rank, reason, added_at, details)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                url,
-                data.get("title", ""),
-                data.get("status", "New"),
-                data.get("rank", "UNKNOWN"),
-                data.get("reason", ""),
-                data.get("added_at", datetime.now(timezone.utc).isoformat()),
-                details,
-            )
-        )
-        inserted += cur.rowcount
-    conn.commit()
-    conn.close()
-    print(f"✅ Migration complete: {inserted} new rows inserted from {json_path}")
 
 
 # Auto-init the DB on import so callers don't have to remember to call init_db()

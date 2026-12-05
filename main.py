@@ -11,7 +11,7 @@ Usage:
     python main.py --jd-filter      Stage 2: Deterministic 0-token deep JD filter
     python main.py --ai-rank        Stage 3: AI Rank clean jobs from DB (0 browser overhead)
     python main.py --rank           Stream Pipeline: Extract JD -> Filter Immediately -> AI Rank
-    python main.py --limits         Check live Groq API token & request limits across 7 keys
+    python main.py --limits         Check live Groq API token & request limits across all configured keys
     python main.py --test           Run the automated test suite
 """
 import sys
@@ -49,7 +49,6 @@ def main():
     parser.add_argument("--gui", action="store_true", help="Launch Linux GTK4 GUI")
     parser.add_argument("--ats", action="store_true", help="Run direct ATS scraper for saved companies")
     parser.add_argument("--backfill", action="store_true", help="Backfill company ATS boards from database")
-    parser.add_argument("--seed", action="store_true", help="Seed database with top tech ATS companies")
     parser.add_argument("--scrape", action="store_true", help="Run Google search scraper (Fast)")
     parser.add_argument("--extract", action="store_true", help="Stage 1: Extract structured JDs from web pages via Playwright + Groq")
     parser.add_argument("--filter", action="store_true", help="Run deterministic pre-filter (0 AI tokens)")
@@ -102,11 +101,6 @@ def main():
         cnt = extract_companies_from_existing_jobs(max_workers=25)
         print(f"✅ Total companies saved in pool: {cnt}")
 
-    elif args.seed:
-        from src.core.db import seed_starter_companies, get_company_count
-        added = seed_starter_companies()
-        print(f"🌱 Added {added} starter tech companies to ATS pool. Total companies: {get_company_count()}")
-
     elif args.scrape:
         import asyncio
         from src.core.process_manager import clear_stop_flag
@@ -131,7 +125,7 @@ def main():
         print("="*60)
         print("⚡ RUNNING SMART TIER DETERMINISTIC FILTER (0 AI TOKENS)")
         print("="*60)
-        res = apply_deterministic_filter_to_db(sync_locations=False)
+        res = apply_deterministic_filter_to_db()
         print(f"📊 Jobs scanned:              {res['scanned']}")
         print(f"   🚫 Senior / Supervisor:     {res['senior_ignored']}")
         print(f"   🚫 Non-tech / Helpdesk:     {res['non_tech_ignored']}")

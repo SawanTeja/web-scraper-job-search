@@ -13,9 +13,9 @@ from src.scrapers.intern_scraper_fast import (
     TIME_FILTER,
     build_google_dork,
     is_valid_job_url,
-    clean_url,
     clean_cite_to_url,
-    resolve_url
+    resolve_url,
+    scrape_google_jobs
 )
 from src.core.process_manager import create_stop_flag, clear_stop_flag
 
@@ -91,16 +91,12 @@ class TestInternScraperFast(unittest.TestCase):
         clear_stop_flag()
         self.assertFalse(os.path.exists("stop.flag"))
 
-    def test_medium_and_overnight_scrapers_forward_correct_pace(self):
-        """Verify intern_scraper and intern_scraper_overnight invoke scrape_google_jobs with respective paces."""
-        import importlib
-        med_mod = importlib.import_module("src.scrapers.intern_scraper")
-        overnight_mod = importlib.import_module("src.scrapers.intern_scraper_overnight")
-
-        self.assertTrue(hasattr(med_mod, "scrape_google_jobs"))
-        self.assertTrue(hasattr(overnight_mod, "scrape_google_jobs"))
-        self.assertEqual(med_mod.SEARCH_QUERIES, SEARCH_QUERIES)
-        self.assertEqual(overnight_mod.SEARCH_QUERIES, SEARCH_QUERIES)
+    def test_scrape_google_jobs_supports_pace_parameter(self):
+        """Verify scrape_google_jobs accepts pace profiles ('fast', 'medium', 'overnight')."""
+        import inspect
+        sig = inspect.signature(scrape_google_jobs)
+        self.assertIn("pace", sig.parameters)
+        self.assertEqual(sig.parameters["pace"].default, "fast")
 
 
 if __name__ == "__main__":

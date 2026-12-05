@@ -26,18 +26,11 @@ for _p in [_SRC_DIR, _ROOT_DIR]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from src.core.db import (
-        get_conn, init_db, save_company, get_all_companies,
-        get_company_count, get_company_stats
-    )
-    from src.scrapers.ats_parser import parse_ats_info, ATS_PATTERNS
-except ImportError:
-    from db import (
-        get_conn, init_db, save_company, get_all_companies,
-        get_company_count, get_company_stats
-    )
-    from ats_parser import parse_ats_info, ATS_PATTERNS
+from src.core.db import (
+    get_conn, init_db, save_company, get_all_companies,
+    get_company_count, get_company_stats
+)
+from src.scrapers.ats_parser import parse_ats_info
 
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 

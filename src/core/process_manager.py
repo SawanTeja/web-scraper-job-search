@@ -116,9 +116,7 @@ def cleanup_orphaned_scrapers(repo_root=None):
     current_pid = os.getpid()
     target_scripts = (
         "ats_scraper.py",
-        "intern_scraper.py",
         "intern_scraper_fast.py",
-        "intern_scraper_overnight.py",
         "rank_internships.py",
     )
 

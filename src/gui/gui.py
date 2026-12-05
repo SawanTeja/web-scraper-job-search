@@ -1,6 +1,8 @@
 import gi
 import os
+import sys
 import json
+import sqlite3
 import time
 import subprocess
 import threading
@@ -11,44 +13,25 @@ import math
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gtk, GLib, Pango, Gdk
 
-import sys
-import os
-
 _SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _ROOT_DIR = os.path.abspath(os.path.join(_SRC_DIR, ".."))
 for _p in [_SRC_DIR, _ROOT_DIR]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-# SQLite DB helper
-try:
-    from src.core.db import (
-        get_conn, init_db, load_db, save_db, delete_jobs_by_rank,
-        clear_all_jobs, update_job, get_company_count, get_all_companies,
-        delete_company, get_company_stats, save_company,
-        clear_all_companies, clear_everything,
-        extract_companies_from_existing_jobs, seed_starter_companies,
-        get_status_counts, load_active_jobs, get_na_jobs
-    )
-    from src.core.process_manager import (
-        register_child_process, unregister_child_process,
-        cleanup_all_child_processes, create_stop_flag, clear_stop_flag
-    )
-    from src.scrapers.ats_parser import parse_ats_info
-except ImportError:
-    from db import (
-        get_conn, init_db, load_db, save_db, delete_jobs_by_rank,
-        clear_all_jobs, update_job, get_company_count, get_all_companies,
-        delete_company, get_company_stats, save_company,
-        clear_all_companies, clear_everything,
-        extract_companies_from_existing_jobs, seed_starter_companies,
-        get_status_counts, load_active_jobs, get_na_jobs
-    )
-    from process_manager import (
-        register_child_process, unregister_child_process,
-        cleanup_all_child_processes, create_stop_flag, clear_stop_flag
-    )
-    from ats_parser import parse_ats_info
+from src.core.db import (
+    get_conn, init_db, delete_jobs_by_rank,
+    clear_all_jobs, update_job, get_company_count, get_all_companies,
+    delete_company, get_company_stats, save_company,
+    clear_all_companies, clear_everything,
+    extract_companies_from_existing_jobs,
+    get_status_counts, load_active_jobs, get_na_jobs
+)
+from src.core.process_manager import (
+    register_child_process, unregister_child_process,
+    cleanup_all_child_processes, create_stop_flag, clear_stop_flag
+)
+from src.scrapers.ats_parser import parse_ats_info
 
 
 DB_FILE = os.path.join(_ROOT_DIR, "jobs_db.sqlite")
@@ -56,31 +39,15 @@ STATUSES = ["New", "Applied", "Ongoing", "Rejected", "NA"]
 RANKS = ["HIGH", "MEDIUM", "LOW", "IGNORE", "ERROR", "UNKNOWN"]
 NA_EXPIRY_HOURS = 24
 
-# Color mapping for ranks
-RANK_COLORS = {
-    "HIGH": "#1a531b",   # green
-    "MEDIUM": "#7a6b10", # amber/yellow
-    "LOW": "#8c4412",    # orange
-    "IGNORE": "#404040", # dark grey
-    "ERROR": "#591313",  # red
-    "UNKNOWN": "#3b3b3b" # grey
-}
-
 # How many rows to render per idle tick (keeps UI responsive)
 BATCH_SIZE = 20
 
 
 def resolve_script_path(script_filename):
-    """Find script in src/scrapers, src/ranking, root dir, or cwd."""
+    """Find script in src/scrapers or src/ranking."""
     candidates = [
         os.path.join(_ROOT_DIR, "src", "scrapers", script_filename),
         os.path.join(_ROOT_DIR, "src", "ranking", script_filename),
-        os.path.join(_ROOT_DIR, script_filename),
-        os.path.join(os.getcwd(), "src", "scrapers", script_filename),
-        os.path.join(os.getcwd(), "src", "ranking", script_filename),
-        os.path.join(os.getcwd(), script_filename),
-        os.path.join(os.getcwd(), "scrapers", script_filename),
-        os.path.join(os.getcwd(), "ranker", script_filename),
     ]
     for p in candidates:
         if os.path.exists(p):
@@ -120,7 +87,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
 
         # Load active DB jobs (excludes 1.2M NA jobs to prevent RAM bloat and UI freezes)
         self.jobs_db = load_active_jobs(na_limit=self.page_size)
-        self.rendered_jobs = set()
 
         # Track pending batch render
         self._batch_queue = []
@@ -379,7 +345,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
             "Note: Scraping always collects all unique jobs without pre-filtering. Pre-filter is run manually."
         )
         self.tier_dropdown.connect("notify::selected", self.on_tier_mode_changed)
-        self.prio_tier_dropdown = self.tier_dropdown
         prio_tier_box.append(self.tier_dropdown)
         prio_row2.append(prio_tier_box)
 
@@ -404,7 +369,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
             "• Gemini Only: Only uses Gemini; does not consume Groq tokens for extraction."
         )
         self.extractor_dropdown.connect("notify::selected", self.on_extractor_mode_changed)
-        self.prio_extractor_dropdown = self.extractor_dropdown
         prio_extractor_box.append(self.extractor_dropdown)
         prio_row2.append(prio_extractor_box)
 
@@ -419,9 +383,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
         self.sort_status_label.add_css_class("status-header-label")
         self.sort_status_label.connect("notify::label", lambda lbl, pspec: lbl.set_tooltip_text(lbl.get_text()))
         prio_row2.append(self.sort_status_label)
-
-        # Backwards compatibility alias
-        self.sort_btn = self.ai_rank_btn
 
         # Priority Listbox
         self.prio_scroll = Gtk.ScrolledWindow()
@@ -565,17 +526,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
             Gdk.Display.get_default(), css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-    def get_db_file(self):
-        return DB_FILE
-
-    def load_db(self):
-        """Load the whole DB as a dict — same interface as before."""
-        return load_db()
-
-    def save_db(self):
-        """Persist the in-memory dict back to SQLite."""
-        save_db(self.jobs_db)
-
     def backfill_added_at(self):
         """Add added_at timestamp to existing jobs and migrate old statuses directly in SQLite."""
         try:
@@ -678,7 +628,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
         self.clear_listbox(self.rejected_listbox)
         self.clear_listbox(self.na_listbox)
         self.clear_listbox(self.prio_listbox)
-        self.rendered_jobs.clear()
 
         # Run expiry check before displaying
         self.expire_stale_jobs()
@@ -836,8 +785,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
             if getattr(self, "search_query", None) and not self._job_matches_search(data, link, self.search_query):
                 return
 
-        self.rendered_jobs.add(link)
-
         row = Gtk.ListBoxRow()
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         box.set_margin_top(8)
@@ -907,10 +854,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
         target_listbox = self.get_listbox_for_status(status)
         target_listbox.append(row)
 
-    # Keep old name as alias for compatibility
-    def add_main_job_row(self, link, data):
-        self._create_main_job_row(link, data)
-
     def _create_priority_row(self, link, data):
         """Create and append a single priority row."""
         title = data.get("title", "Unknown")
@@ -968,10 +911,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
         row.add_controller(click_gesture)
 
         self.prio_listbox.append(row)
-
-    # Keep old name as alias for compatibility
-    def add_priority_row(self, link, data):
-        self._create_priority_row(link, data)
 
     def on_job_row_clicked(self, gesture, n_press, x, y, data, link):
         """Open a popup window displaying structured job details."""
@@ -1453,29 +1392,29 @@ class JobAppWindow(Gtk.ApplicationWindow):
         if response_id == Gtk.ResponseType.CANCEL or response_id < 0:
             return
 
-        script_name = "intern_scraper.py"
+        pace = "medium"
         if response_id == 1:
-            script_name = "intern_scraper_fast.py"
+            pace = "fast"
         elif response_id == 3:
-            script_name = "intern_scraper_overnight.py"
+            pace = "overnight"
 
         clear_stop_flag()
-        self.status_label.set_text(f"Google Scraper started ({script_name})... (Check terminal output for progress)")
+        self.status_label.set_text(f"Google Scraper started (pace: {pace})... (Check terminal output for progress)")
         self.scrape_btn.set_sensitive(False)
         if hasattr(self, 'stop_scrape_btn'):
             self.stop_scrape_btn.set_sensitive(True)
-        thread = threading.Thread(target=self.run_scraper, args=(script_name,))
+        thread = threading.Thread(target=self.run_scraper, args=(pace,))
         thread.daemon = True
         thread.start()
 
-    def run_scraper(self, script_name="intern_scraper.py"):
+    def run_scraper(self, pace="medium"):
         try:
             clear_stop_flag()
             venv_python = os.path.join(os.getcwd(), "scraper_env", "bin", "python")
             if not os.path.exists(venv_python):
                 venv_python = "python3"
 
-            cmd = [venv_python, resolve_script_path(script_name)]
+            cmd = [venv_python, resolve_script_path("intern_scraper_fast.py"), "--pace", pace]
 
             self.scraper_process = subprocess.Popen(cmd, cwd=os.getcwd(), env=dict(os.environ))
             register_child_process(self.scraper_process)
@@ -1586,10 +1525,7 @@ class JobAppWindow(Gtk.ApplicationWindow):
 
         def worker():
             try:
-                try:
-                    from src.ranking.job_filter import apply_deterministic_filter_to_db
-                except ImportError:
-                    from job_filter import apply_deterministic_filter_to_db
+                from src.ranking.job_filter import apply_deterministic_filter_to_db
                 stats = apply_deterministic_filter_to_db(only_unknown=False, move_to_na=True, verbose=True)
                 def update_gui():
                     self.fast_filter_btn.set_sensitive(True)
@@ -1631,10 +1567,7 @@ class JobAppWindow(Gtk.ApplicationWindow):
 
         def worker():
             try:
-                try:
-                    from src.ranking.job_filter import apply_deep_jd_filter_to_db
-                except ImportError:
-                    from job_filter import apply_deep_jd_filter_to_db
+                from src.ranking.job_filter import apply_deep_jd_filter_to_db
                 stats = apply_deep_jd_filter_to_db(move_to_na=True, verbose=True)
                 def update_gui():
                     if hasattr(self, 'prio_deep_filter_btn'):
@@ -1686,8 +1619,7 @@ class JobAppWindow(Gtk.ApplicationWindow):
             self.sort_status_label.set_text("No jobs to reset.")
 
     def on_stop_sort_clicked(self, button=None):
-        with open("stop.flag", "w") as f:
-            f.write("stop")
+        create_stop_flag()
         if hasattr(self, 'rank_process') and self.rank_process:
             try:
                 self.rank_process.terminate()
@@ -1700,8 +1632,7 @@ class JobAppWindow(Gtk.ApplicationWindow):
         for btn in [getattr(self, 'extract_btn', None),
                     getattr(self, 'ai_rank_btn', None),
                     getattr(self, 'full_pipeline_btn', None),
-                    getattr(self, 'prio_deep_filter_btn', None),
-                    getattr(self, 'sort_btn', None)]:
+                    getattr(self, 'prio_deep_filter_btn', None)]:
             if btn:
                 try:
                     btn.set_sensitive(sensitive)
@@ -1774,10 +1705,6 @@ class JobAppWindow(Gtk.ApplicationWindow):
 
     def on_full_pipeline_clicked(self, button=None):
         self.run_pipeline("full", "Stream Pipeline (Extract ➔ Filter ➔ Rank)")
-
-    def on_sort_clicked(self, button=None):
-        # Backwards compatibility
-        self.on_full_pipeline_clicked()
 
 
 
@@ -2051,12 +1978,6 @@ class CompaniesWindow(Gtk.Window):
         self.extract_btn.connect("clicked", self.on_extract_clicked)
         self.stats_banner.append(self.extract_btn)
 
-        self.seed_btn = Gtk.Button(label="🌱 Seed Top 45+")
-        self.seed_btn.add_css_class("suggested-action")
-        self.seed_btn.set_tooltip_text("Instantly load 45+ top tech company ATS career boards into your pool")
-        self.seed_btn.connect("clicked", self.on_seed_clicked)
-        self.stats_banner.append(self.seed_btn)
-
         self.clear_all_companies_btn = Gtk.Button(label="🗑 Clear All")
         self.clear_all_companies_btn.add_css_class("destructive-action")
         self.clear_all_companies_btn.set_tooltip_text("Remove all saved companies from ATS scraping pool")
@@ -2243,7 +2164,7 @@ class CompaniesWindow(Gtk.Window):
         conn.close()
 
         if job_count == 0:
-            self.stats_label.set_markup("⚠️ <span foreground='#d29922'>No jobs in DB yet. Run 'Scrape Jobs' first or use '🌱 Seed Top 45+'!</span>")
+            self.stats_label.set_markup("⚠️ <span foreground='#d29922'>No jobs in DB yet. Run 'Scrape Jobs' or add a company first!</span>")
             return
 
         self.extract_btn.set_sensitive(False)
@@ -2270,15 +2191,6 @@ class CompaniesWindow(Gtk.Window):
         self.extract_btn.set_sensitive(True)
         self.stats_label.set_markup(f"❌ <span foreground='#cf222e'>Extraction error: {err_msg}</span>")
         return False
-
-    def on_seed_clicked(self, button):
-        added = seed_starter_companies()
-        self.load_data()
-        total = get_company_count()
-        self.stats_label.set_markup(f"🌱 <b>Added {added} top tech companies!</b> Total pool: <b>{total}</b> companies.")
-        if hasattr(self.parent_window, "status_label"):
-            self.parent_window.status_label.set_text(f"🌱 Seeded {added} top tech ATS companies. Pool: {total} companies.")
-
 
     def apply_filter(self):
         query = self.search_entry.get_text().strip().lower()
@@ -2694,9 +2606,6 @@ class JobApp(Gtk.Application):
             cleanup_all_child_processes()
 
     def do_activate(self):
-        from gi.repository import Gdk
-        globals()['Gdk'] = Gdk
-
         win = self.props.active_window
         if not win:
             win = JobAppWindow(self)

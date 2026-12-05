@@ -15,7 +15,6 @@ import sys
 import os
 import json
 import unicodedata
-from datetime import datetime, timezone
 
 _SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _ROOT_DIR = os.path.abspath(os.path.join(_SRC_DIR, ".."))
@@ -23,10 +22,7 @@ for _p in [_SRC_DIR, _ROOT_DIR]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from src.core.db import get_conn, init_db, get_all_companies
-except ImportError:
-    from db import get_conn, init_db, get_all_companies
+from src.core.db import get_conn, init_db
 
 
 def normalize_text(text: str) -> str:
@@ -87,14 +83,6 @@ SENIOR_TITLE_PATTERNS = [
 ]
 
 SENIOR_TITLE_REGEX = re.compile("|".join(SENIOR_TITLE_PATTERNS), re.I)
-
-# Experience requirement patterns in JD body
-EXPERIENCE_PATTERNS = [
-    r"\b(?:[3-9]|\d{2,})\+?\s*(?:years?|yrs?)\b",
-    r"\b(?:at\s+least|minimum\s+of|more\s+than)\s+[2-9]\s*(?:years?|yrs?)\b",
-    r"\b(?:3|4|5|6|7|8|9|10)\+?\s*years?\s+of\s+(?:software|engineering|relevant|professional)\s+experience\b",
-]
-EXPERIENCE_REGEX = re.compile("|".join(EXPERIENCE_PATTERNS), re.I)
 
 # Explicit experience threshold patterns (Disqualifies roles requiring >= 1 year)
 EXPERIENCE_EXCEEDED_PATTERNS = [
@@ -295,14 +283,6 @@ US_STATES = [
     "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas",
     "Utah", "Vermont", "Virginia", "Washington", "West Virginia",
     "Wisconsin", "Wyoming", "District of Columbia"
-]
-
-US_STATE_ABBRS = [
-    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
-    "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
-    "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
-    "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
-    "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY", "DC"
 ]
 
 US_CITIES = [
@@ -949,77 +929,11 @@ def evaluate_deterministic_ignore(title: str, location: str = "", jd_text: str =
 #  Database Pre-Filter Batch Runner
 # ──────────────────────────────────────────────
 
-def sync_ats_locations_to_db(conn=None) -> int:
-    """
-    Directly fetches locations from saved ATS companies and backfills jobs whose
-    details field is missing or lacks location. Runs concurrently in seconds (0 AI tokens).
-    """
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    try:
-        from src.scrapers.ats_scraper import PLATFORM_FETCHERS
-    except ImportError:
-        from ats_scraper import PLATFORM_FETCHERS
-
-    close_after = conn is None
-    if conn is None:
-        conn = get_conn()
-
-    # Fast exit: if no active New jobs lack location, skip network scraping completely
-    try:
-        missing_loc = conn.execute(
-            "SELECT 1 FROM jobs WHERE status = 'New' AND (details IS NULL OR details NOT LIKE '%location%') LIMIT 1"
-        ).fetchone()
-        if not missing_loc:
-            if close_after:
-                conn.close()
-            return 0
-    except Exception:
-        pass
-
-    companies = get_all_companies(conn)
-    if not companies:
-        if close_after:
-            conn.close()
-        return 0
-
-    url_to_loc = {}
-    def fetch_comp(c):
-        p, i = c.get('ats_platform'), c.get('identifier')
-        f = PLATFORM_FETCHERS.get(p)
-        if not f:
-            return []
-        try:
-            return f(i)
-        except Exception:
-            return []
-
-    with ThreadPoolExecutor(max_workers=25) as ex:
-        futs = [ex.submit(fetch_comp, c) for c in companies]
-        for fut in as_completed(futs):
-            for j in fut.result():
-                u, loc = j.get('url'), clean_location_input(j.get('location'))
-                if u and loc:
-                    url_to_loc[u] = loc
-
-    updated = 0
-    for u, loc in url_to_loc.items():
-        cur = conn.execute(
-            "UPDATE jobs SET details=? WHERE url=? AND (details IS NULL OR details NOT LIKE '%location%')",
-            (json.dumps({'location': loc}), u)
-        )
-        updated += cur.rowcount
-
-    conn.commit()
-    if close_after:
-        conn.close()
-    return updated
-
-
-def apply_deterministic_filter_to_db(conn=None, only_unknown: bool = False, move_to_na: bool = True, sync_locations: bool = False, verbose: bool = True) -> dict:
+def apply_deterministic_filter_to_db(conn=None, only_unknown: bool = False, move_to_na: bool = True, verbose: bool = True) -> dict:
     """
     Runs smart 3-tier deterministic pre-filtering over SQLite database in bulk.
     - Tier 3: Instantly marks jobs as rank='IGNORE', status='NA'.
-    - Tier 1: Marks early career / internships as rank='HIGH', status='New' (Priority).
+    - Tier 1: Marks early career / internships as rank='UNKNOWN', status='New' (Priority).
     - Tier 2: Keeps general tech / SWE roles as rank='UNKNOWN', status='New' (for Groq LLM).
     Returns stats dict.
     """
@@ -1030,13 +944,6 @@ def apply_deterministic_filter_to_db(conn=None, only_unknown: bool = False, move
         init_db(conn)
     elif not conn.row_factory:
         conn.row_factory = sqlite3.Row
-
-    # Sync missing location details from ATS platforms if needed
-    if sync_locations:
-        try:
-            sync_ats_locations_to_db(conn)
-        except Exception as e:
-            print(f"Location sync note: {e}")
 
     # Move any existing IGNORE jobs that are still in 'New' to 'NA'
     cur = conn.execute("UPDATE jobs SET status='NA' WHERE rank='IGNORE' AND status='New'")

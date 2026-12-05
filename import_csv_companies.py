@@ -20,7 +20,6 @@ import sys
 import os
 import csv
 import json
-import time
 import signal
 import re
 import argparse
@@ -421,19 +420,6 @@ def verify_company_record(client: httpx.Client, row: dict, probe_domains: bool =
 # ──────────────────────────────────────────────────────────────
 #  Batch Processor & Coordinator
 # ──────────────────────────────────────────────────────────────
-def process_batch(
-    client: httpx.Client,
-    batch: list[tuple[int, dict]],
-    probe_domains: bool
-) -> list[tuple[int, dict, dict, str]]:
-    """Process a batch of companies concurrently."""
-    results = []
-    for row_idx, row in batch:
-        ats_info, reason = verify_company_record(client, row, probe_domains=probe_domains)
-        results.append((row_idx, row, ats_info, reason))
-    return results
-
-
 def run_importer(
     csv_file: str = DEFAULT_CSV,
     limit: int = None,

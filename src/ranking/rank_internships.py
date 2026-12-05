@@ -2,13 +2,10 @@ import asyncio
 import re
 import json
 import os
-import random
+import sys
 import time
 from playwright.async_api import async_playwright
 from playwright_stealth import Stealth
-
-import sys
-import os
 
 _SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _ROOT_DIR = os.path.abspath(os.path.join(_SRC_DIR, ".."))
@@ -22,20 +19,13 @@ load_dotenv(os.path.join(_ROOT_DIR, ".env"))
 from groq import AsyncGroq
 import groq
 
-try:
-    from src.core.db import get_conn, init_db, load_db, update_job
-except ImportError:
-    from db import get_conn, init_db, load_db, update_job
-
-try:
-    from src.ranking.job_filter import evaluate_deep_jd_filter
-except ImportError:
-    from job_filter import evaluate_deep_jd_filter
-
-try:
-    from src.ranking.gemini_manager import GeminiManager
-except ImportError:
-    from gemini_manager import GeminiManager
+from src.core.db import get_conn, init_db, load_db, update_job
+from src.ranking.job_filter import (
+    apply_deterministic_filter_to_db,
+    evaluate_deterministic_ignore,
+    evaluate_deep_jd_filter
+)
+from src.ranking.gemini_manager import GeminiManager
 
 
 PRIMARY_MODEL = "qwen/qwen3.8-27b"
@@ -134,7 +124,6 @@ class GroqManager:
                 # 1. Distinguish between rolling per-minute limits (TPM / RPM) and genuine DAILY limits (TPD / RPD)
                 # Check DAILY limits first (TPD / RPD) since Groq daily errors also contain "please try again in XmYs"
                 is_daily = any(x in err_str for x in ["tokens_per_day", "tokens per day", "tpd", "requests_per_day", "requests per day", "rpd", "daily"])
-                is_per_minute = not is_daily and (any(x in err_str for x in ["tokens per minute", "tokens_per_minute", "tpm", "requests per minute", "requests_per_minute", "rpm"]) or "please try again in" in err_str)
 
                 if is_daily:
                     try:
@@ -247,15 +236,6 @@ def clean_text(text):
     """Remove excessive whitespace and non-printable characters."""
     text = re.sub(r'\s+', ' ', text)
     return text.strip()
-
-def is_senior_role(text):
-    """Check if the text contains keywords for senior or mid-level roles."""
-    text_lower = text.lower()
-    patterns = [r'\bsenior\b', r'\bsde\s*ii\b', r'\bsde\s*iii\b', r'\bsde\s*2\b', r'\bsde\s*3\b']
-    for p in patterns:
-        if re.search(p, text_lower):
-            return True
-    return False
 
 def extract_json_from_text(text):
     try:
@@ -584,13 +564,12 @@ async def fetch_job_text_adaptive(page, url: str, max_chars: int = 2800) -> str:
     return jd_text[:max_chars]
 
 
-async def extract_structured_jds(conn=None, auto_rank: bool = True):
+async def extract_structured_jds(conn=None):
     """
     Stage 1 Pipeline:
     Uses Playwright to fetch web pages for active jobs that lack structured JD details.
-    Runs Pre-Extraction Guard to eliminate non-tech/senior roles with 0 tokens.
-    Extracts structured schema with Groq LLM, runs Post-Extraction Guard (filters immediately),
-    and if auto_rank=True, applies Groq AI ranking immediately.
+    Runs Pre-Extraction Guard to eliminate non-tech/senior roles with 0 tokens,
+    extracts structured schema with Gemini/Groq LLM, and runs Post-Extraction Guard.
     """
     if os.path.exists("stop.flag"):
         try:
@@ -604,12 +583,7 @@ async def extract_structured_jds(conn=None, auto_rank: bool = True):
         init_db(conn)
         close_conn = True
 
-    try:
-        from src.ranking.job_filter import apply_deterministic_filter_to_db, evaluate_deterministic_ignore, evaluate_deep_jd_filter
-    except ImportError:
-        from job_filter import apply_deterministic_filter_to_db, evaluate_deterministic_ignore, evaluate_deep_jd_filter
-
-    filter_stats = apply_deterministic_filter_to_db(conn=conn, only_unknown=True, sync_locations=False)
+    filter_stats = apply_deterministic_filter_to_db(conn=conn, only_unknown=True)
     if filter_stats["total_ignored"] > 0:
         print(f"🧹 Deterministic Pre-Filter: Auto-ignored {filter_stats['total_ignored']} jobs ({filter_stats['senior_ignored']} Senior, {filter_stats['non_tech_ignored']} Non-tech, {filter_stats['us_ignored']} US) - 0 tokens used!")
 
@@ -699,6 +673,7 @@ async def extract_structured_jds(conn=None, auto_rank: bool = True):
 
             title = data.get("title", "Unknown")
             location = (data.get("details") or {}).get("location", "") if isinstance(data.get("details"), dict) else ""
+            tier_badge = "⭐ [Tier 1 Intern/Junior]" if prio == 0 else "💻 [Tier 2 Tech/SWE]"
             active_extractor = os.environ.get("SCRAPER_EXTRACTOR", "auto").strip().lower()
             if active_extractor == "groq":
                 extractor_tag = f"Groq Extractor #{groq_manager.current_idx + 1}/{groq_manager.total_keys}"
@@ -741,22 +716,9 @@ async def extract_structured_jds(conn=None, auto_rank: bool = True):
                     conn.commit()
                     continue
 
-                if auto_rank:
-                    print(f"   ✅ Structured JD Extracted.")
-                    active_model_name = groq_manager.active_model.split("/")[-1]
-                    groq_key_tag = f"Groq Key #{groq_manager.current_idx + 1}/{groq_manager.total_keys}"
-                    print(f"   🧠 [{groq_key_tag}] Ranking candidate fit with Groq ({active_model_name})...")
-                    rank, reason = await evaluate_job_with_llm(details, "", title)
-                    print(f"   📊 AI Result: {rank} - {reason}\n")
-                    ai_reason = f"[AI Verified] {reason}" if not (reason.startswith("[AI") or reason.startswith("AI:")) else reason
-                    if isinstance(details, dict):
-                        details["ai_evaluated"] = True
-                    update_job(url, conn, rank=rank, reason=ai_reason, status="New" if rank != "IGNORE" else "NA", details=details)
-                    conn.commit()
-                else:
-                    print(f"   ✅ Structured JD Extracted and saved to DB.\n")
-                    update_job(url, conn, rank="UNKNOWN", reason="[JD Extracted] Ready for Deep Filter / AI Ranking", status="New", details=details)
-                    conn.commit()
+                print(f"   ✅ Structured JD Extracted and saved to DB.\n")
+                update_job(url, conn, rank="UNKNOWN", reason="[JD Extracted] Ready for Deep Filter / AI Ranking", status="New", details=details)
+                conn.commit()
 
             except asyncio.TimeoutError:
                 print(f"   ⚠️ Timeout error: Took too long to process.\n")
@@ -793,11 +755,6 @@ async def rank_clean_jobs(conn=None):
         conn = get_conn()
         init_db(conn)
         close_conn = True
-
-    try:
-        from src.ranking.job_filter import evaluate_deep_jd_filter
-    except ImportError:
-        from job_filter import evaluate_deep_jd_filter
 
     jobs_db = load_db(conn, status="New")
 
@@ -903,21 +860,8 @@ async def process_stream_pipeline(conn=None):
         init_db(conn)
         close_conn = True
 
-    try:
-        from src.ranking.job_filter import (
-            apply_deterministic_filter_to_db,
-            evaluate_deterministic_ignore,
-            evaluate_deep_jd_filter
-        )
-    except ImportError:
-        from job_filter import (
-            apply_deterministic_filter_to_db,
-            evaluate_deterministic_ignore,
-            evaluate_deep_jd_filter
-        )
-
     # 1. Instant deterministic title pre-filter (0 tokens)
-    filter_stats = apply_deterministic_filter_to_db(conn=conn, only_unknown=True, sync_locations=False)
+    filter_stats = apply_deterministic_filter_to_db(conn=conn, only_unknown=True)
     if filter_stats["total_ignored"] > 0:
         print(f"🧹 Title Pre-Filter: Auto-ignored {filter_stats['total_ignored']} jobs ({filter_stats['senior_ignored']} Senior, {filter_stats['non_tech_ignored']} Non-tech, {filter_stats['us_ignored']} US) - 0 tokens used!")
 
@@ -980,7 +924,6 @@ async def process_stream_pipeline(conn=None):
 
     processed_ranked = 0
     processed_filtered = 0
-    browser_extract_count = 0
 
     playwright_instance = None
     browser = None
@@ -1145,7 +1088,7 @@ async def process_and_rank_jobs(mode: str = "full"):
       - mode='rank':    Stage 3 AI Ranking on clean DB jobs without browser
     """
     if mode == "extract":
-        await extract_structured_jds(auto_rank=False)
+        await extract_structured_jds()
     elif mode == "rank":
         await rank_clean_jobs()
     elif mode == "full":

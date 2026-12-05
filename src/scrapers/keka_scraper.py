@@ -30,20 +30,12 @@ for _p in [_SRC_DIR, _ROOT_DIR]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from src.core.db import (
-        get_conn, init_db, save_company, get_company_count,
-        insert_or_ignore_job, get_all_urls, update_company_scraped
-    )
-    from src.ranking.job_filter import categorize_job_tier, clean_location_input
-    from src.scrapers.ats_scraper import fetch_keka_jobs, PLATFORM_FETCHERS
-except ImportError:
-    from db import (
-        get_conn, init_db, save_company, get_company_count,
-        insert_or_ignore_job, get_all_urls, update_company_scraped
-    )
-    from job_filter import categorize_job_tier, clean_location_input
-    from ats_scraper import fetch_keka_jobs, PLATFORM_FETCHERS
+from src.core.db import (
+    get_conn, init_db, save_company, get_company_count,
+    insert_or_ignore_job, get_all_urls, update_company_scraped
+)
+from src.ranking.job_filter import clean_location_input
+from src.scrapers.ats_scraper import PLATFORM_FETCHERS
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -434,12 +426,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Dedicated Keka & Indian Startup Scraper")
     parser.add_argument("--discover-only", action="store_true", help="Only discover and save companies, don't scrape jobs")
     parser.add_argument("--no-jobs", action="store_true", help="Do not scrape jobs after discovery")
-    parser.add_argument("--tier1-only", action="store_true", help="Only ingest Tier 1 (Early Career / Intern / High Priority) jobs")
     parser.add_argument("--workers", type=int, default=25, help="Worker threads concurrency (default 25)")
     args = parser.parse_args()
-
-    if args.tier1_only:
-        os.environ["SCRAPER_TIER_MODE"] = "tier1"
 
     run_keka_discovery_and_scrape(
         discover_only=args.discover_only or args.no_jobs,

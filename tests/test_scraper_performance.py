@@ -11,7 +11,7 @@ from src.scrapers.ats_scraper import (
     run_ats_scraper
 )
 from src.scrapers.intern_scraper_fast import (
-    clean_url, is_valid_job_url, resolve_url
+    is_valid_job_url, resolve_url
 )
 
 
@@ -31,8 +31,8 @@ class TestScraperPerformanceAndStop(unittest.TestCase):
         self.assertGreaterEqual(CHUNK_SIZE, 500)
         self.assertGreaterEqual(BATCH_SIZE, 100)
 
-    def test_clean_url_and_validation(self):
-        """Verify clean_url and is_valid_job_url prevent junk links."""
+    def test_url_validation(self):
+        """Verify is_valid_job_url prevents junk links."""
         junk_urls = [
             "https://www.youtube.com/watch?v=123",
             "https://www.reddit.com/r/cscareerquestions",

@@ -361,7 +361,7 @@ class TestJobFilter(unittest.TestCase):
         conn.commit()
 
         # Run Smart Tier filter
-        stats = apply_deterministic_filter_to_db(conn=conn, sync_locations=False)
+        stats = apply_deterministic_filter_to_db(conn=conn)
         self.assertEqual(stats["scanned"], 1)  # Only the 'New' job scanned!
 
         # Verify NA and Applied jobs were never altered
