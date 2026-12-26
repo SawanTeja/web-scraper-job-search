@@ -591,9 +591,10 @@
     bindEvents();
 
     try {
+      const ver = window.__SNAPSHOT_VER__ ? `?v=${encodeURIComponent(window.__SNAPSHOT_VER__)}` : `?v=${Date.now()}`;
       const [statsRes, jobsRes] = await Promise.all([
-        fetch("./data/stats.json", { cache: "no-cache" }),
-        fetch("./data/jobs.json", { cache: "no-cache" }),
+        fetch(`./data/stats.json${ver}`, { cache: "no-store" }),
+        fetch(`./data/jobs.json${ver}`, { cache: "no-store" }),
       ]);
       if (!statsRes.ok || !jobsRes.ok) {
         throw new Error("Run `python3 main.py --export-web` or `--publish` first.");

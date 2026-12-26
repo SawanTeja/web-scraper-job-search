@@ -6,6 +6,7 @@ import unittest
 
 from src.core.db import init_db
 from src.core.publish_web import (
+    _inject_cache_busting,
     derive_github_pages_url,
     export_site_data,
     publish_to_gh_pages,
@@ -151,6 +152,21 @@ class TestPublishWeb(unittest.TestCase):
                 include_archived_matches=False,
             )
             self.assertEqual(active_res["published_jobs"], 2)
+
+    def test_inject_cache_busting(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            html_path = os.path.join(tmpdir, "index.html")
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write(
+                    '<link rel="stylesheet" href="./styles.css" />\n'
+                    '  <script src="./app.js" defer></script>\n'
+                )
+            _inject_cache_busting(html_path, "css123", "js456", "data789")
+            with open(html_path, encoding="utf-8") as f:
+                out = f.read()
+            self.assertIn('href="./styles.css?v=css123"', out)
+            self.assertIn('src="./app.js?v=js456"', out)
+            self.assertIn('window.__SNAPSHOT_VER__ = "data789";', out)
 
 
 if __name__ == "__main__":

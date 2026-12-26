@@ -6,6 +6,7 @@ Reads live statistics and curated/ranked jobs from the local SQLite database
 the static showcase site to the `gh-pages` branch without touching `main`,
 without bloating git history, and without ever exposing `.env` or database files.
 """
+import hashlib
 import json
 import os
 import re
@@ -447,6 +448,34 @@ def export_site_data(
     }
 
 
+def _file_short_hash(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()[:10]
+
+
+def _inject_cache_busting(index_html_path, css_hash, js_hash, data_ver):
+    """Stamp content hashes into staged index.html so GitHub Pages never serves stale CSS/JS/JSON."""
+    with open(index_html_path, "r", encoding="utf-8") as f:
+        html = f.read()
+
+    html = re.sub(r'href="\./styles\.css(?:\?[^"]*)?"', f'href="./styles.css?v={css_hash}"', html)
+    html = re.sub(r'src="\./app\.js(?:\?[^"]*)?"', f'src="./app.js?v={js_hash}"', html)
+
+    ver_script = f'<script>window.__SNAPSHOT_VER__ = "{data_ver}";</script>\n  <script src="./app.js?v={js_hash}" defer></script>'
+    html = re.sub(
+        r'<script src="\./app\.js\?v=[^"]*" defer></script>',
+        ver_script,
+        html,
+        count=1,
+    )
+
+    with open(index_html_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+
 def publish_to_gh_pages(
     web_dir=None,
     db_path=None,
@@ -507,6 +536,18 @@ def publish_to_gh_pages(
         )
         with open(os.path.join(tmpdir, ".nojekyll"), "w", encoding="utf-8") as f:
             f.write("")
+
+        # Stamp unique content hashes into staged index.html so GitHub Pages' 10-min
+        # browser/CDN cache (max-age=600) can never mix old CSS/JS/JSON with new HTML.
+        css_hash = _file_short_hash(os.path.join(tmpdir, "styles.css"))
+        js_hash = _file_short_hash(os.path.join(tmpdir, "app.js"))
+        data_hash = _file_short_hash(os.path.join(tmpdir, "data", "jobs.json"))
+        _inject_cache_busting(
+            os.path.join(tmpdir, "index.html"),
+            css_hash=css_hash,
+            js_hash=js_hash,
+            data_ver=data_hash,
+        )
 
         def _git(*args):
             res = subprocess.run(

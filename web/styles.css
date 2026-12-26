@@ -164,22 +164,24 @@ body {
 }
 
 .kpi-card {
-  padding: 17px 18px 18px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .kpi-head {
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
+  align-items: center;
+  gap: 12px;
 }
 
 .kpi-icon {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--peri-100);
   flex-shrink: 0;
   color: var(--navy-800);
   display: grid;
@@ -187,12 +189,12 @@ body {
 }
 
 .kpi-icon svg {
-  width: 26px;
-  height: 26px;
+  width: 21px;
+  height: 21px;
 }
 
 .kpi-label {
-  font-size: 0.94rem;
+  font-size: 0.88rem;
   font-weight: 700;
   color: var(--navy-950);
   line-height: 1.2;
@@ -206,10 +208,11 @@ body {
 
 .kpi-value {
   display: block;
-  text-align: center;
-  font-size: 1.62rem;
+  text-align: left;
+  padding-left: 2px;
+  font-size: 1.72rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--navy-950);
   font-variant-numeric: tabular-nums;
 }
@@ -225,36 +228,41 @@ body {
 }
 
 .view-tabs {
-  display: flex;
-  gap: 8px;
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 6px;
   flex-wrap: wrap;
+  background: var(--white);
+  padding: 6px;
+  border-radius: 15px;
+  box-shadow: var(--shadow-card);
 }
 
 .view-tab {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 16px;
-  border-radius: 12px;
-  border: 1px solid transparent;
-  background: var(--white);
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(37, 47, 88, 0.05);
   transition: all 0.15s ease;
 }
 
 .view-tab:hover {
   color: var(--navy-950);
+  background: #f4f6fc;
 }
 
 .view-tab.active {
   background: var(--navy-800);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(45, 56, 98, 0.22);
+  box-shadow: 0 4px 12px rgba(45, 56, 98, 0.22);
 }
 
 .tab-pill {
