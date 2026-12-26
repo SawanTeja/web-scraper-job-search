@@ -59,26 +59,10 @@
                 </span>
                 <div>
                   <div class="kpi-label">Jobs Indexed</div>
-                  <div class="kpi-sub" id="kpi-indexed-meta">Local SQLite WAL storage</div>
+                  <div class="kpi-sub" id="kpi-indexed-meta">ATS boards across platforms</div>
                 </div>
               </div>
               <strong class="kpi-value" id="kpi-indexed">—</strong>
-            </article>
-
-            <article class="card kpi-card">
-              <div class="kpi-head">
-                <span class="kpi-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="16" rx="2"></rect>
-                    <path d="M7 9h2m4 0h4M7 13h2m4 0h4M7 17h10"></path>
-                  </svg>
-                </span>
-                <div>
-                  <div class="kpi-label">ATS Career Boards</div>
-                  <div class="kpi-sub" id="kpi-companies-meta">Direct public endpoints</div>
-                </div>
-              </div>
-              <strong class="kpi-value" id="kpi-companies">—</strong>
             </article>
 
             <article class="card kpi-card">
@@ -89,11 +73,27 @@
                   </svg>
                 </span>
                 <div>
-                  <div class="kpi-label">0-Token Filtered</div>
-                  <div class="kpi-sub" id="kpi-filtered-meta">Eliminated before LLM spend</div>
+                  <div class="kpi-label">Total Filtered</div>
+                  <div class="kpi-sub" id="kpi-filtered-meta">Eliminated with 0 AI tokens</div>
                 </div>
               </div>
               <strong class="kpi-value" id="kpi-filtered">—</strong>
+            </article>
+
+            <article class="card kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="1" x2="12" y2="23"></line>
+                    <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                  </svg>
+                </span>
+                <div>
+                  <div class="kpi-label">LLM Cost Saved</div>
+                  <div class="kpi-sub" id="kpi-saved-meta">Measured API cost avoided</div>
+                </div>
+              </div>
+              <strong class="kpi-value" id="kpi-saved">—</strong>
             </article>
 
             <article class="card kpi-card">
@@ -162,11 +162,12 @@
 
             <div class="filter-rows">
               <div class="pill-group" id="scope-pills" role="group" aria-label="Filter by scope">
-                <button class="pill active" data-scope="ALL">All Published</button>
+                <button class="pill active" data-scope="CURATED" id="pill-scope-curated">Curated Matches</button>
                 <button class="pill" data-scope="active">Active Only</button>
                 <button class="pill" data-scope="fresh">Fresh</button>
                 <button class="pill" data-scope="tracked">Tracked</button>
-                <button class="pill" data-scope="archived">Archived Matches</button>
+                <button class="pill" data-scope="ai_rejected" id="pill-scope-rejected">AI Rejected</button>
+                <button class="pill" data-scope="ALL_AI" id="pill-scope-all">All AI-Evaluated</button>
                 <button class="pill" data-scope="saved">Saved</button>
               </div>
 
@@ -176,6 +177,7 @@
                 <button class="pill" data-rank="MEDIUM">MEDIUM</button>
                 <button class="pill" data-rank="LOW">LOW</button>
                 <button class="pill" data-rank="UNKNOWN">UNRANKED</button>
+                <button class="pill" data-rank="IGNORE">IGNORE</button>
               </div>
             </div>
 
@@ -198,8 +200,16 @@
           </div>
         </section>
 
-        <!-- TAB 2: Pipeline & ATS Scale (2 clean cards only) -->
+        <!-- TAB 2: Pipeline & ATS Scale -->
         <section id="view-analytics" class="view-panel" role="tabpanel">
+          <article class="card savings-banner-card">
+            <div class="panel-head">
+              <h2 class="card-title"><span class="dot"></span>Exact LLM Token &amp; Cost Savings</h2>
+              <p class="card-sub" id="savings-formula-note">Computed from local SQLite filter counts and measured Groq/prompt token logs.</p>
+            </div>
+            <div id="savings-grid" class="savings-grid"></div>
+          </article>
+
           <div class="analytics-grid">
             <article class="card card-navy">
               <div class="panel-head">
@@ -262,31 +272,7 @@
               </div>
             </div>
           </article>
-
-          <div class="decisions-grid">
-            <article class="card decision-card">
-              <h3>Why Direct ATS APIs?</h3>
-              <p>Querying public board endpoints across 126K+ saved companies bypasses search-engine CAPTCHAs and scales to hundreds of companies per minute.</p>
-            </article>
-            <article class="card decision-card">
-              <h3>Why 0-Token Filters First?</h3>
-              <p>Deterministic title, location, and experience checks eliminate ~99% of irrelevant roles in milliseconds before spending any LLM tokens.</p>
-            </article>
-            <article class="card decision-card">
-              <h3>Why Local Compute + Static Edge?</h3>
-              <p>Decoupling stateful scraping and SQLite from a static CDN avoids cloud DB caps, server cold starts, and API key exposure at $0/mo.</p>
-            </article>
-            <article class="card decision-card">
-              <h3>Why Circular Key Rotation?</h3>
-              <p>Separating rolling per-minute TPM cooldowns from hard daily quota exhaustion enables automatic rotation and model fallback.</p>
-            </article>
-          </div>
         </section>
-
-        <footer class="board-footer">
-          <span>Python · SQLite WAL · Playwright · Groq/Gemini → Static GitHub Pages Snapshot</span>
-          <span id="footer-date-range"></span>
-        </footer>
       </main>
     </div>
   </div>

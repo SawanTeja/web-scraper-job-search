@@ -144,6 +144,9 @@ class TestPublishWeb(unittest.TestCase):
             self.assertEqual(stats["platforms"][0]["platform"], "greenhouse")
             self.assertGreaterEqual(len(stats["timeline"]), 1)
             self.assertGreaterEqual(len(stats["top_matched_platforms"]), 1)
+            self.assertEqual(stats["llm_savings"]["total_filtered"], 1)
+            self.assertGreater(stats["llm_savings"]["total_tokens_saved"], 0)
+            self.assertGreater(stats["llm_savings"]["cost_saved_primary_usd"], 0)
 
             # Active-only mode excludes archived matches
             active_res = export_site_data(

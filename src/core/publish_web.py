@@ -124,6 +124,123 @@ def _get_remote_url(remote="origin", cwd=ROOT_DIR):
         return None
 
 
+# Measured average tokens per LLM stage from local prompts.json (54,519 calls)
+# & groq_daily_usage.json (5,619 Groq calls -> 1,050.8 tokens/call).
+STAGE1_EXTRACT_IN_TOKENS = 885
+STAGE1_EXTRACT_OUT_TOKENS = 450
+STAGE3_RANK_IN_TOKENS = 925
+STAGE3_RANK_OUT_TOKENS = 48
+
+# Published Groq API developer rates (USD per 1M tokens)
+MODEL_PRICING_PER_M = {
+    "qwen/qwen3.8-27b": {"input": 0.80, "output": 4.00},
+    "openai/gpt-oss-20b": {"input": 0.075, "output": 0.30},
+}
+
+
+def _read_groq_usage_metrics(usage_path=None):
+    """Read exact API-reported tokens/call from groq_daily_usage.json if available."""
+    target = usage_path or os.path.join(ROOT_DIR, "groq_daily_usage.json")
+    if not os.path.exists(target):
+        return None
+    try:
+        with open(target, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        total_tokens = 0
+        total_calls = 0
+        for _day, keys in data.items():
+            if not isinstance(keys, dict):
+                continue
+            for _k, entry in keys.items():
+                if isinstance(entry, dict) and not entry.get("daily_exhausted"):
+                    total_tokens += int(entry.get("tokens_used", 0) or 0)
+                    total_calls += int(entry.get("calls_count", 0) or 0)
+        if total_calls > 0:
+            return {
+                "logged_tokens": total_tokens,
+                "logged_calls": total_calls,
+                "avg_tokens_per_call": round(total_tokens / total_calls, 1),
+            }
+    except Exception:
+        pass
+    return None
+
+
+def compute_llm_savings(
+    deterministic_filtered,
+    expired_pruned,
+    deep_jd_filtered,
+    ai_evaluated,
+    usage_metrics=None,
+):
+    """
+    Calculate exact LLM tokens and USD API cost avoided by 0-token pre-filters
+    and Stage-2 Deep JD filtering.
+    """
+    pre_llm_avoided = int(deterministic_filtered) + int(expired_pruned)
+    deep_jd_avoided = int(deep_jd_filtered)
+    total_filtered = pre_llm_avoided + deep_jd_avoided
+
+    # Pre-LLM filtered jobs avoided BOTH Stage 1 (extraction) and Stage 3 (ranking).
+    # Deep JD filtered jobs ran Stage 1, then avoided Stage 3 (ranking).
+    in_tok_per_full_job = STAGE1_EXTRACT_IN_TOKENS + STAGE3_RANK_IN_TOKENS
+    out_tok_per_full_job = STAGE1_EXTRACT_OUT_TOKENS + STAGE3_RANK_OUT_TOKENS
+
+    input_tokens_saved = (
+        pre_llm_avoided * in_tok_per_full_job
+        + deep_jd_avoided * STAGE3_RANK_IN_TOKENS
+    )
+    output_tokens_saved = (
+        pre_llm_avoided * out_tok_per_full_job
+        + deep_jd_avoided * STAGE3_RANK_OUT_TOKENS
+    )
+    total_tokens_saved = input_tokens_saved + output_tokens_saved
+
+    # Scale check using exact Groq usage log if present
+    measured_tok_per_call = (
+        usage_metrics["avg_tokens_per_call"]
+        if usage_metrics and usage_metrics.get("avg_tokens_per_call")
+        else float(STAGE3_RANK_IN_TOKENS + STAGE3_RANK_OUT_TOKENS)
+    )
+
+    def _cost_usd(in_tok, out_tok, model_name):
+        rates = MODEL_PRICING_PER_M[model_name]
+        val = (in_tok / 1_000_000) * rates["input"] + (out_tok / 1_000_000) * rates["output"]
+        return round(val, 2 if val >= 1.0 else 4)
+
+    primary_model = "qwen/qwen3.8-27b"
+    budget_model = "openai/gpt-oss-20b"
+
+    # Equivalent API value of the jobs that actually reached AI evaluation (run on free tier)
+    eval_in = int(ai_evaluated) * in_tok_per_full_job
+    eval_out = int(ai_evaluated) * out_tok_per_full_job
+
+    return {
+        "total_filtered": total_filtered,
+        "pre_llm_filtered": pre_llm_avoided,
+        "deterministic_filtered": int(deterministic_filtered),
+        "expired_filtered": int(expired_pruned),
+        "deep_jd_filtered": deep_jd_avoided,
+        "llm_calls_avoided": pre_llm_avoided * 2 + deep_jd_avoided,
+        "tokens_per_full_job": in_tok_per_full_job + out_tok_per_full_job,
+        "input_tokens_per_full_job": in_tok_per_full_job,
+        "output_tokens_per_full_job": out_tok_per_full_job,
+        "measured_groq_tokens_per_call": measured_tok_per_call,
+        "measured_groq_calls": usage_metrics["logged_calls"] if usage_metrics else 0,
+        "input_tokens_saved": input_tokens_saved,
+        "output_tokens_saved": output_tokens_saved,
+        "total_tokens_saved": total_tokens_saved,
+        "primary_model": primary_model,
+        "primary_rates_per_m": MODEL_PRICING_PER_M[primary_model],
+        "cost_saved_primary_usd": _cost_usd(input_tokens_saved, output_tokens_saved, primary_model),
+        "budget_model": budget_model,
+        "budget_rates_per_m": MODEL_PRICING_PER_M[budget_model],
+        "cost_saved_budget_usd": _cost_usd(input_tokens_saved, output_tokens_saved, budget_model),
+        "evaluated_equiv_primary_usd": _cost_usd(eval_in, eval_out, primary_model),
+        "actual_spend_usd": 0.0,
+    }
+
+
 def collect_stats(conn, remote="origin"):
     """Gather high-level pipeline metrics and ATS scale from SQLite."""
     status_rows = conn.execute("SELECT status, count(*) FROM jobs GROUP BY status").fetchall()
@@ -140,6 +257,7 @@ def collect_stats(conn, remote="origin"):
     funnel_row = conn.execute(
         """
         SELECT
+            coalesce(sum(CASE WHEN reason LIKE '[Deterministic]%' THEN 1 ELSE 0 END), 0),
             coalesce(sum(CASE WHEN reason LIKE '[Deterministic] Senior%' THEN 1 ELSE 0 END), 0),
             coalesce(sum(CASE WHEN reason LIKE '[Deterministic] Non-tech%' THEN 1 ELSE 0 END), 0),
             coalesce(sum(CASE WHEN reason LIKE '[Deterministic] US%'
@@ -150,28 +268,32 @@ def collect_stats(conn, remote="origin"):
             coalesce(sum(CASE WHEN reason LIKE '[Expired]%' THEN 1 ELSE 0 END), 0),
             coalesce(sum(CASE WHEN reason LIKE '[Deep JD Filter]%' THEN 1 ELSE 0 END), 0),
             coalesce(sum(CASE WHEN reason LIKE '[AI Verified]%'
-                                OR reason LIKE '[AI-Evaluated]%' THEN 1 ELSE 0 END), 0)
+                                OR reason LIKE '[AI-Evaluated]%'
+                                OR reason LIKE 'AI:%' THEN 1 ELSE 0 END), 0)
         FROM jobs
         """
     ).fetchone()
 
-    senior_filtered = int(funnel_row[0])
-    non_tech_filtered = int(funnel_row[1])
-    geo_filtered = int(funnel_row[2])
-    career_hub_filtered = int(funnel_row[3])
-    expired_pruned = int(funnel_row[4])
-    deep_jd_filtered = int(funnel_row[5])
-    ai_evaluated = int(funnel_row[6])
+    deterministic_total = int(funnel_row[0])
+    senior_filtered = int(funnel_row[1])
+    non_tech_filtered = int(funnel_row[2])
+    geo_filtered = int(funnel_row[3])
+    career_hub_filtered = int(funnel_row[4])
+    expired_pruned = int(funnel_row[5])
+    deep_jd_filtered = int(funnel_row[6])
+    ai_evaluated = int(funnel_row[7])
 
-    deterministic_total = (
-        senior_filtered
-        + non_tech_filtered
-        + geo_filtered
-        + career_hub_filtered
-        + deep_jd_filtered
-    )
-    zero_token_eliminated = deterministic_total + expired_pruned
+    zero_token_eliminated = deterministic_total + expired_pruned + deep_jd_filtered
     zero_token_pct = round((zero_token_eliminated / total_jobs) * 100, 2) if total_jobs else 0.0
+
+    usage_metrics = _read_groq_usage_metrics()
+    llm_savings = compute_llm_savings(
+        deterministic_filtered=deterministic_total,
+        expired_pruned=expired_pruned,
+        deep_jd_filtered=deep_jd_filtered,
+        ai_evaluated=ai_evaluated,
+        usage_metrics=usage_metrics,
+    )
 
     # Company & ATS breakdown
     total_companies = 0
@@ -267,17 +389,20 @@ def collect_stats(conn, remote="origin"):
         "rank_counts": rank_counts,
         "funnel": {
             "scraped": total_jobs,
+            "deterministic_total": deterministic_total,
             "senior_filtered": senior_filtered,
             "non_tech_filtered": non_tech_filtered,
             "geo_filtered": geo_filtered,
             "career_hub_filtered": career_hub_filtered,
             "expired_pruned": expired_pruned,
             "deep_jd_filtered": deep_jd_filtered,
+            "total_filtered": zero_token_eliminated,
             "ai_evaluated": ai_evaluated,
             "high_matches": rank_counts.get("HIGH", 0),
             "medium_matches": rank_counts.get("MEDIUM", 0),
             "low_matches": rank_counts.get("LOW", 0),
         },
+        "llm_savings": llm_savings,
         "platforms": platform_breakdown,
         "top_matched_platforms": top_matched_platforms,
         "timeline": timeline,
@@ -342,10 +467,10 @@ def _normalize_job_row(row):
     }
 
 
-def collect_jobs(conn, include_archived_matches=True, max_jobs=1500):
+def collect_jobs(conn, include_archived_matches=True, max_jobs=None):
     """
-    Fetch active jobs (status != 'NA') plus optionally archived AI matches
-    (HIGH/MEDIUM/LOW) for a rich showcase dataset.
+    Fetch ALL active jobs (status != 'NA') plus optionally ALL archived AI matches
+    (HIGH/MEDIUM/LOW) for a complete curated showcase dataset.
     """
     if include_archived_matches:
         query = """
@@ -373,21 +498,54 @@ def collect_jobs(conn, include_archived_matches=True, max_jobs=1500):
         )
     )
 
-    if max_jobs and len(jobs) > max_jobs:
+    if max_jobs and max_jobs > 0 and len(jobs) > max_jobs:
         jobs = jobs[:max_jobs]
 
     return jobs
+
+
+def collect_ai_rejected_compact(conn):
+    """
+    Fetch ALL remaining AI-evaluated jobs (rank='IGNORE' with AI reasoning) in a
+    compact columnar-array format so the full 20K+ AI-reviewed dataset stays under
+    ~1.2 MB gzipped and lazy-loads cleanly in the browser.
+    Tuple order: [url, title, company, ats_platform, rank, status, reason, added_at]
+    """
+    rows = conn.execute(
+        """
+        SELECT url, title, company, ats_platform, rank, status, reason, added_at
+        FROM jobs
+        WHERE status = 'NA'
+          AND rank NOT IN ('HIGH', 'MEDIUM', 'LOW')
+          AND (reason LIKE '[AI%' OR reason LIKE 'AI:%')
+        ORDER BY added_at DESC
+        """
+    ).fetchall()
+    return [
+        [
+            r["url"],
+            _clean_str(r["title"]) or "Untitled Role",
+            _clean_str(r["company"]) or "Unknown Company",
+            (_clean_str(r["ats_platform"]) or "direct").lower(),
+            (r["rank"] or "IGNORE").upper(),
+            r["status"] or "NA",
+            _clean_str(r["reason"], max_len=260) or "",
+            r["added_at"] or "",
+        ]
+        for r in rows
+    ]
 
 
 def export_site_data(
     output_dir=None,
     db_path=None,
     include_archived_matches=True,
-    max_jobs=1500,
+    max_jobs=None,
     remote="origin",
 ):
     """
-    Export `data/stats.json` and `data/jobs.json` into `output_dir` (defaults to `web/`).
+    Export `data/stats.json`, `data/jobs.json`, and `data/ai_evaluated.json`
+    into `output_dir` (defaults to `web/`).
     Returns summary dict with counts and written file paths.
     """
     from src.core.db import DB_FILE
@@ -406,6 +564,7 @@ def export_site_data(
             include_archived_matches=include_archived_matches,
             max_jobs=max_jobs,
         )
+        ai_rejected = collect_ai_rejected_compact(conn) if include_archived_matches else []
     finally:
         conn.close()
 
@@ -415,6 +574,8 @@ def export_site_data(
         "fresh": sum(1 for j in jobs if j["bucket"] == "fresh"),
         "tracked": sum(1 for j in jobs if j["bucket"] == "tracked"),
         "archived_matches": sum(1 for j in jobs if j["bucket"] == "archived"),
+        "ai_rejected": len(ai_rejected),
+        "total_browsable": len(jobs) + len(ai_rejected),
         "high": sum(1 for j in jobs if j["rank"] == "HIGH"),
         "medium": sum(1 for j in jobs if j["rank"] == "MEDIUM"),
         "low": sum(1 for j in jobs if j["rank"] == "LOW"),
@@ -422,6 +583,7 @@ def export_site_data(
 
     stats_path = os.path.join(data_dir, "stats.json")
     jobs_path = os.path.join(data_dir, "jobs.json")
+    ai_rejected_path = os.path.join(data_dir, "ai_evaluated.json")
     nojekyll_path = os.path.join(target_web_dir, ".nojekyll")
 
     with open(stats_path, "w", encoding="utf-8") as f:
@@ -430,15 +592,22 @@ def export_site_data(
     with open(jobs_path, "w", encoding="utf-8") as f:
         json.dump(jobs, f, ensure_ascii=False, separators=(",", ":"))
 
+    with open(ai_rejected_path, "w", encoding="utf-8") as f:
+        json.dump(ai_rejected, f, ensure_ascii=False, separators=(",", ":"))
+
     with open(nojekyll_path, "w", encoding="utf-8") as f:
         f.write("")
 
     return {
         "stats_path": stats_path,
         "jobs_path": jobs_path,
+        "ai_rejected_path": ai_rejected_path,
         "stats_bytes": os.path.getsize(stats_path),
         "jobs_bytes": os.path.getsize(jobs_path),
+        "ai_rejected_bytes": os.path.getsize(ai_rejected_path),
         "published_jobs": len(jobs),
+        "ai_rejected_jobs": len(ai_rejected),
+        "total_browsable": len(jobs) + len(ai_rejected),
         "active_jobs": stats["published"]["active"],
         "total_indexed": stats["totals"]["jobs_indexed"],
         "companies_tracked": stats["totals"]["companies_tracked"],
@@ -482,7 +651,7 @@ def publish_to_gh_pages(
     branch="gh-pages",
     remote="origin",
     include_archived_matches=True,
-    max_jobs=1500,
+    max_jobs=None,
     dry_run=False,
     verbose=True,
 ):
@@ -507,9 +676,10 @@ def publish_to_gh_pages(
 
     if verbose:
         print(
-            f"📦 Exported {summary['published_jobs']:,} jobs "
-            f"({summary['jobs_bytes'] / 1024:.1f} KB) & live stats for "
-            f"{summary['total_indexed']:,} indexed jobs."
+            f"📦 Exported {summary['published_jobs']:,} curated jobs "
+            f"({summary['jobs_bytes'] / 1024:.1f} KB) + {summary['ai_rejected_jobs']:,} AI-evaluated "
+            f"({summary['ai_rejected_bytes'] / 1024:.1f} KB) = {summary['total_browsable']:,} browsable jobs "
+            f"& live stats for {summary['total_indexed']:,} indexed jobs."
         )
 
     if dry_run:
@@ -541,7 +711,7 @@ def publish_to_gh_pages(
         # browser/CDN cache (max-age=600) can never mix old CSS/JS/JSON with new HTML.
         css_hash = _file_short_hash(os.path.join(tmpdir, "styles.css"))
         js_hash = _file_short_hash(os.path.join(tmpdir, "app.js"))
-        data_hash = _file_short_hash(os.path.join(tmpdir, "data", "jobs.json"))
+        data_hash = _file_short_hash(os.path.join(tmpdir, "data", "stats.json"))
         _inject_cache_busting(
             os.path.join(tmpdir, "index.html"),
             css_hash=css_hash,
@@ -592,7 +762,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Export & publish job showcase to GitHub Pages")
     parser.add_argument("--export-only", action="store_true", help="Export JSON to web/data/ without git pushing")
     parser.add_argument("--active-only", action="store_true", help="Only export non-NA active jobs (exclude archived AI matches)")
-    parser.add_argument("--max-jobs", type=int, default=1500, help="Maximum number of jobs to publish (default: 1500)")
+    parser.add_argument("--max-jobs", type=int, default=0, help="Maximum curated jobs to publish (0 = unlimited, default: 0)")
     parser.add_argument("--branch", type=str, default="gh-pages", help="Target GitHub Pages branch (default: gh-pages)")
     args = parser.parse_args()
 

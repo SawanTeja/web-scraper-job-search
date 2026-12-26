@@ -684,8 +684,54 @@ body {
 }
 
 /* ======================================================
-   TAB 2: ANALYTICS (2 CLEAN CARDS)
+   TAB 2: ANALYTICS (SAVINGS + 2 CLEAN CARDS)
    ====================================================== */
+.savings-banner-card {
+  margin-bottom: 18px;
+}
+
+.savings-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.savings-tile {
+  background: #f5f7fc;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.savings-tile-highlight {
+  background: var(--peri-100);
+  border-color: var(--peri-300);
+}
+
+.savings-tile-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.savings-tile-value {
+  font-size: 1.32rem;
+  font-weight: 700;
+  color: var(--navy-950);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.savings-tile-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
 .analytics-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1084,6 +1130,7 @@ body {
    ====================================================== */
 @media (max-width: 1024px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .savings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-grid { grid-template-columns: 1fr; }
   .arch-flow { grid-template-columns: 1fr; }
   .arch-arrow { transform: rotate(90deg); }
@@ -1093,8 +1140,8 @@ body {
   body { padding: 12px 10px 24px; }
   .hero-band, .board-body { padding-left: 14px; padding-right: 14px; }
   .kpi-grid { grid-template-columns: 1fr; }
+  .savings-grid { grid-template-columns: 1fr; }
   .jobs-grid { grid-template-columns: 1fr; }
-  .decisions-grid { grid-template-columns: 1fr; }
   .search-row { grid-template-columns: 1fr; }
   .kbd-key { display: none; }
 }

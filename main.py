@@ -63,7 +63,7 @@ def main():
     parser.add_argument("--publish", action="store_true", help="Export jobs & live stats and publish static showcase to GitHub Pages (gh-pages)")
     parser.add_argument("--export-web", action="store_true", help="Export jobs & live stats locally to web/data/ without git pushing")
     parser.add_argument("--active-only", action="store_true", help="With --publish/--export-web: only export active (non-NA) jobs")
-    parser.add_argument("--max-jobs", type=int, default=1500, help="With --publish/--export-web: max jobs to export (default: 1500)")
+    parser.add_argument("--max-jobs", type=int, default=0, help="With --publish/--export-web: max curated jobs to export (0 = all)")
     parser.add_argument("--test", action="store_true", help="Run unit test suite")
 
     args = parser.parse_args()

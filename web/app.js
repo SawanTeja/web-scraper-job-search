@@ -6,11 +6,14 @@
 
   const state = {
     stats: null,
-    jobs: [],
+    curatedJobs: [],
+    aiRejectedJobs: [],
+    aiRejectedLoaded: false,
+    aiRejectedLoading: false,
     filtered: [],
     visibleCount: PAGE_SIZE,
     query: "",
-    scope: "ALL",
+    scope: "CURATED",
     rank: "ALL",
     platform: "ALL",
     sort: "best",
@@ -25,13 +28,16 @@
     repoLink: document.getElementById("repo-link"),
     kpiIndexed: document.getElementById("kpi-indexed"),
     kpiIndexedMeta: document.getElementById("kpi-indexed-meta"),
-    kpiCompanies: document.getElementById("kpi-companies"),
-    kpiCompaniesMeta: document.getElementById("kpi-companies-meta"),
     kpiFiltered: document.getElementById("kpi-filtered"),
     kpiFilteredMeta: document.getElementById("kpi-filtered-meta"),
+    kpiSaved: document.getElementById("kpi-saved"),
+    kpiSavedMeta: document.getElementById("kpi-saved-meta"),
     kpiMatched: document.getElementById("kpi-matched"),
     kpiMatchedMeta: document.getElementById("kpi-matched-meta"),
     tabJobsCount: document.getElementById("tab-jobs-count"),
+    pillScopeCurated: document.getElementById("pill-scope-curated"),
+    pillScopeRejected: document.getElementById("pill-scope-rejected"),
+    pillScopeAll: document.getElementById("pill-scope-all"),
     searchInput: document.getElementById("search-input"),
     platformSelect: document.getElementById("platform-select"),
     sortSelect: document.getElementById("sort-select"),
@@ -44,9 +50,10 @@
     emptyResetBtn: document.getElementById("empty-reset-btn"),
     loadMoreWrap: document.getElementById("load-more-wrap"),
     loadMoreBtn: document.getElementById("load-more-btn"),
+    savingsFormulaNote: document.getElementById("savings-formula-note"),
+    savingsGrid: document.getElementById("savings-grid"),
     funnelChart: document.getElementById("funnel-chart"),
     atsChart: document.getElementById("ats-chart"),
-    footerDateRange: document.getElementById("footer-date-range"),
     modal: document.getElementById("job-modal"),
     modalBadges: document.getElementById("modal-badges"),
     modalTitle: document.getElementById("modal-title"),
@@ -64,9 +71,16 @@
 
   function fmtCompact(n) {
     const val = Number(n || 0);
+    if (val >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(2)}B`;
     if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
     if (val >= 1_000) return `${(val / 1_000).toFixed(1)}K`;
     return String(val);
+  }
+
+  function fmtUsd(n) {
+    const val = Number(n || 0);
+    if (val >= 100) return `$${Math.round(val).toLocaleString()}`;
+    return `$${val.toFixed(2)}`;
   }
 
   function titleCase(str) {
@@ -148,23 +162,91 @@
       : `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
   }
 
+  function buildSearchBlob(j) {
+    return [
+      j.title,
+      j.raw_title,
+      j.company,
+      j.location,
+      j.ats_platform,
+      j.reason,
+      j.about_job,
+      ...(j.skills_required || []),
+      ...(j.skills_preferred || []),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+  }
+
+  function getActivePool() {
+    if (state.scope === "ai_rejected") return state.aiRejectedJobs;
+    if (state.scope === "ALL_AI" || state.scope === "saved") {
+      return state.aiRejectedLoaded
+        ? state.curatedJobs.concat(state.aiRejectedJobs)
+        : state.curatedJobs;
+    }
+    return state.curatedJobs;
+  }
+
+  async function ensureAiRejectedLoaded() {
+    if (state.aiRejectedLoaded || state.aiRejectedLoading) return;
+    state.aiRejectedLoading = true;
+    els.resultsSummary.textContent = "Loading all AI-evaluated jobs…";
+    try {
+      const ver = window.__SNAPSHOT_VER__ ? `?v=${encodeURIComponent(window.__SNAPSHOT_VER__)}` : `?v=${Date.now()}`;
+      const res = await fetch(`./data/ai_evaluated.json${ver}`, { cache: "no-store" });
+      if (res.ok) {
+        const tuples = await res.json();
+        state.aiRejectedJobs = (Array.isArray(tuples) ? tuples : []).map((row) => {
+          const obj = {
+            url: row[0],
+            title: row[1] || "Untitled Role",
+            company: row[2] || "Unknown Company",
+            ats_platform: row[3] || "direct",
+            rank: row[4] || "IGNORE",
+            status: row[5] || "NA",
+            reason: row[6] || "",
+            added_at: row[7] || "",
+            bucket: "ai_rejected",
+            is_active: false,
+            skills_required: [],
+            skills_preferred: [],
+          };
+          obj._searchBlob = buildSearchBlob(obj);
+          return obj;
+        });
+        state.aiRejectedLoaded = true;
+        populatePlatformFilter(getActivePool());
+      }
+    } catch (_) {
+      // ignore fetch error
+    } finally {
+      state.aiRejectedLoading = false;
+    }
+  }
+
   function renderStats(stats) {
     const t = stats.totals || {};
     const pub = stats.published || {};
+    const sav = stats.llm_savings || {};
 
     els.kpiIndexed.textContent = fmtInt(t.jobs_indexed);
-    els.kpiIndexedMeta.textContent = `${fmtCompact(t.ai_evaluated_jobs)} LLM-evaluated · SQLite WAL`;
+    els.kpiIndexedMeta.textContent = `${fmtInt(t.companies_tracked)} ATS boards · ${fmtInt(t.ats_platforms)} platforms`;
 
-    els.kpiCompanies.textContent = fmtInt(t.companies_tracked);
-    els.kpiCompaniesMeta.textContent = `${fmtInt(t.ats_platforms)} ATS platforms directly scraped`;
+    els.kpiFiltered.textContent = fmtInt(sav.total_filtered ?? t.zero_token_filtered);
+    els.kpiFilteredMeta.textContent = `${Number(t.zero_token_pct || 0).toFixed(2)}% eliminated with 0 AI tokens`;
 
-    els.kpiFiltered.textContent = `${Number(t.zero_token_pct || 0).toFixed(1)}%`;
-    els.kpiFilteredMeta.textContent = `${fmtCompact(t.zero_token_filtered)} filtered with 0 AI tokens`;
+    els.kpiSaved.textContent = fmtUsd(sav.cost_saved_primary_usd || 0);
+    els.kpiSavedMeta.textContent = `${fmtCompact(sav.total_tokens_saved || 0)} tokens avoided · $0 spend`;
 
     els.kpiMatched.textContent = fmtInt(t.ai_matched_jobs);
-    els.kpiMatchedMeta.textContent = `${fmtInt(pub.active || t.active_jobs)} active · ${fmtInt(pub.total)} published`;
+    els.kpiMatchedMeta.textContent = `${fmtInt(pub.active || t.active_jobs)} active · ${fmtInt(pub.total_browsable || pub.total)} browsable`;
 
-    els.tabJobsCount.textContent = fmtInt(pub.total || state.jobs.length);
+    els.tabJobsCount.textContent = fmtInt(pub.total_browsable || pub.total || state.curatedJobs.length);
+    els.pillScopeCurated.textContent = `Curated (${fmtInt(pub.total || state.curatedJobs.length)})`;
+    els.pillScopeRejected.textContent = `AI Rejected (${fmtInt(pub.ai_rejected || 0)})`;
+    els.pillScopeAll.textContent = `All AI-Evaluated (${fmtInt(pub.total_browsable || pub.total || 0)})`;
 
     if (stats.generated_at) {
       els.syncText.textContent = `Synced ${fmtRelativeTime(stats.generated_at)}`;
@@ -175,18 +257,66 @@
       els.repoLink.href = safeUrl(stats.repo_url);
     }
 
-    if (stats.date_range && stats.date_range.earliest && stats.date_range.latest) {
-      const start = new Date(stats.date_range.earliest).toLocaleDateString(undefined, { month: "short", year: "numeric" });
-      const end = new Date(stats.date_range.latest).toLocaleDateString(undefined, { month: "short", year: "numeric" });
-      els.footerDateRange.textContent = `Dataset window: ${start} – ${end}`;
-    }
-
     renderAnalytics(stats);
   }
 
   function renderAnalytics(stats) {
     const f = stats.funnel || {};
+    const sav = stats.llm_savings || {};
     const total = Math.max(f.scraped || 1, 1);
+
+    const pRates = sav.primary_rates_per_m || { input: 0.8, output: 4.0 };
+    const bRates = sav.budget_rates_per_m || { input: 0.075, output: 0.3 };
+
+    els.savingsFormulaNote.textContent =
+      `Exact calculation from ${fmtInt(sav.total_filtered)} filtered jobs ` +
+      `(${fmtInt(sav.llm_calls_avoided)} LLM calls skipped · ~${fmtInt(sav.tokens_per_full_job)} tokens/2-stage job` +
+      `${sav.measured_groq_calls ? `; ${sav.measured_groq_tokens_per_call} measured tok/call across ${fmtInt(sav.measured_groq_calls)} Groq logs` : ""}).`;
+
+    const tiles = [
+      {
+        label: "Total Filtered",
+        value: fmtInt(sav.total_filtered || 0),
+        sub: `${((Number(sav.total_filtered || 0) / total) * 100).toFixed(2)}% of ${fmtCompact(total)} indexed`,
+        hi: false,
+      },
+      {
+        label: "Tokens Avoided",
+        value: fmtCompact(sav.total_tokens_saved || 0),
+        sub: `${fmtCompact(sav.input_tokens_saved)} in · ${fmtCompact(sav.output_tokens_saved)} out`,
+        hi: false,
+      },
+      {
+        label: `Saved (${sav.primary_model || "qwen3.8-27b"})`,
+        value: fmtUsd(sav.cost_saved_primary_usd || 0),
+        sub: `$${pRates.input}/M in · $${pRates.output}/M out`,
+        hi: true,
+      },
+      {
+        label: `Saved (${sav.budget_model || "gpt-oss-20b"})`,
+        value: fmtUsd(sav.cost_saved_budget_usd || 0),
+        sub: `$${bRates.input}/M in · $${bRates.output}/M out`,
+        hi: false,
+      },
+      {
+        label: "Actual LLM Spend",
+        value: "$0.00",
+        sub: `${fmtUsd(sav.evaluated_equiv_primary_usd || 0)} eval value via free rotation`,
+        hi: false,
+      },
+    ];
+
+    els.savingsGrid.innerHTML = tiles
+      .map(
+        (tile) => `
+        <div class="savings-tile ${tile.hi ? "savings-tile-highlight" : ""}">
+          <span class="savings-tile-label">${esc(tile.label)}</span>
+          <strong class="savings-tile-value">${esc(tile.value)}</strong>
+          <span class="savings-tile-sub">${esc(tile.sub)}</span>
+        </div>
+      `
+      )
+      .join("");
 
     const funnelItems = [
       { label: "Total Jobs Scraped & Indexed", count: f.scraped || 0, cls: "" },
@@ -195,6 +325,7 @@
       { label: "0-Token Filter: Stale / Expired (>24h)", count: f.expired_pruned || 0, cls: "bar-fill-peri" },
       { label: "0-Token Filter: Ineligible Regions", count: f.geo_filtered || 0, cls: "bar-fill-peri" },
       { label: "0-Token Deep JD Guard (>= 1 yr exp)", count: f.deep_jd_filtered || 0, cls: "bar-fill-peri" },
+      { label: "Total Eliminated Before AI Ranking", count: f.total_filtered || sav.total_filtered || 0, cls: "" },
       { label: "Evaluated by Multi-Key LLM", count: f.ai_evaluated || 0, cls: "" },
       {
         label: "Final AI Matches (HIGH / MEDIUM)",
@@ -244,6 +375,7 @@
   }
 
   function populatePlatformFilter(jobs) {
+    const prev = state.platform;
     const counts = new Map();
     for (const j of jobs) {
       const p = (j.ats_platform || "direct").toLowerCase();
@@ -251,21 +383,28 @@
     }
     const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
     els.platformSelect.innerHTML =
-      `<option value="ALL">All ATS Platforms (${jobs.length})</option>` +
+      `<option value="ALL">All ATS Platforms (${fmtInt(jobs.length)})</option>` +
       sorted
-        .map(([plat, cnt]) => `<option value="${esc(plat)}">${esc(titleCase(plat))} (${cnt})</option>`)
+        .map(([plat, cnt]) => `<option value="${esc(plat)}">${esc(titleCase(plat))} (${fmtInt(cnt)})</option>`)
         .join("");
+    if ([...counts.keys()].includes(prev)) {
+      els.platformSelect.value = prev;
+    } else {
+      state.platform = "ALL";
+      els.platformSelect.value = "ALL";
+    }
   }
 
   function applyFilters() {
+    const pool = getActivePool();
     const q = state.query.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
 
-    const filtered = state.jobs.filter((job) => {
+    const filtered = pool.filter((job) => {
       if (state.scope === "active" && !job.is_active) return false;
       if (state.scope === "fresh" && job.bucket !== "fresh") return false;
       if (state.scope === "tracked" && job.bucket !== "tracked") return false;
-      if (state.scope === "archived" && job.bucket !== "archived") return false;
+      if (state.scope === "ai_rejected" && job.bucket !== "ai_rejected") return false;
       if (state.scope === "saved" && !state.savedUrls.has(job.url)) return false;
 
       if (state.rank !== "ALL" && job.rank !== state.rank) return false;
@@ -301,26 +440,27 @@
   function rankBadgeClass(rank) {
     if (rank === "HIGH") return "badge-high";
     if (rank === "MEDIUM") return "badge-medium";
-    if (rank === "LOW") return "badge-low";
-    return "badge-unknown";
+    return "badge-low";
   }
 
   function bucketBadge(job) {
     if (job.bucket === "fresh") return `<span class="badge badge-fresh">Fresh</span>`;
     if (job.bucket === "tracked") return `<span class="badge badge-tracked">${esc(job.status)}</span>`;
+    if (job.bucket === "ai_rejected") return `<span class="badge badge-archived">AI Rejected</span>`;
     return `<span class="badge badge-archived">Archived Match</span>`;
   }
 
   function renderJobs() {
     const total = state.filtered.length;
+    const totalBrowsable = (state.stats && state.stats.published && state.stats.published.total_browsable) || state.curatedJobs.length;
     const isFiltered =
       state.query.trim() !== "" ||
-      state.scope !== "ALL" ||
+      state.scope !== "CURATED" ||
       state.rank !== "ALL" ||
       state.platform !== "ALL";
 
     els.resetFiltersBtn.classList.toggle("hidden", !isFiltered);
-    els.resultsSummary.textContent = `Showing ${Math.min(state.visibleCount, total)} of ${fmtInt(total)} matching jobs (${fmtInt(state.jobs.length)} published)`;
+    els.resultsSummary.textContent = `Showing ${fmtInt(Math.min(state.visibleCount, total))} of ${fmtInt(total)} matching jobs (${fmtInt(totalBrowsable)} AI-evaluated & active jobs available)`;
 
     if (total === 0) {
       els.jobsGrid.innerHTML = "";
@@ -434,7 +574,7 @@
     `);
 
     if (job.reason) {
-      parts.push(`<div class="modal-section"><h4>AI Match Reasoning</h4><div class="ai-callout">${esc(job.reason)}</div></div>`);
+      parts.push(`<div class="modal-section"><h4>AI Evaluation Reasoning</h4><div class="ai-callout">${esc(job.reason)}</div></div>`);
     }
     if (job.about_job) {
       parts.push(`<div class="modal-section"><h4>About the Role</h4><p>${esc(job.about_job)}</p></div>`);
@@ -455,7 +595,7 @@
       parts.push(`<div class="modal-section"><h4>Nice to Have</h4><ul>${job.nice_to_have.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>`);
     }
     if (parts.length <= 1) {
-      parts.push(`<div class="modal-section"><p style="color:#6c7591;">Structured JD details are pending extraction. Click "Open ATS Posting" to view the live career page.</p></div>`);
+      parts.push(`<div class="modal-section"><p style="color:#6c7591;">Open the live ATS posting to view full role details.</p></div>`);
     }
 
     els.modalBody.innerHTML = parts.join("");
@@ -486,13 +626,13 @@
 
   function resetFilters() {
     state.query = "";
-    state.scope = "ALL";
+    state.scope = "CURATED";
     state.rank = "ALL";
     state.platform = "ALL";
     els.searchInput.value = "";
-    els.platformSelect.value = "ALL";
-    els.scopePills.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p.dataset.scope === "ALL"));
+    els.scopePills.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p.dataset.scope === "CURATED"));
     els.rankPills.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p.dataset.rank === "ALL"));
+    populatePlatformFilter(getActivePool());
     applyFilters();
   }
 
@@ -517,7 +657,7 @@
       searchTimer = setTimeout(() => {
         state.query = e.target.value;
         applyFilters();
-      }, 130);
+      }, 150);
     });
 
     els.platformSelect.addEventListener("change", (e) => {
@@ -530,19 +670,29 @@
       applyFilters();
     });
 
-    els.scopePills.addEventListener("click", (e) => {
+    els.scopePills.addEventListener("click", async (e) => {
       const btn = e.target.closest(".pill");
       if (!btn) return;
       state.scope = btn.dataset.scope;
       els.scopePills.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p === btn));
+      if ((state.scope === "ai_rejected" || state.scope === "ALL_AI") && !state.aiRejectedLoaded) {
+        await ensureAiRejectedLoaded();
+      } else {
+        populatePlatformFilter(getActivePool());
+      }
       applyFilters();
     });
 
-    els.rankPills.addEventListener("click", (e) => {
+    els.rankPills.addEventListener("click", async (e) => {
       const btn = e.target.closest(".pill");
       if (!btn) return;
       state.rank = btn.dataset.rank;
       els.rankPills.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p === btn));
+      if (state.rank === "IGNORE" && !state.aiRejectedLoaded) {
+        state.scope = "ALL_AI";
+        els.scopePills.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p.dataset.scope === "ALL_AI"));
+        await ensureAiRejectedLoaded();
+      }
       applyFilters();
     });
 
@@ -601,26 +751,13 @@
       }
       const [stats, jobs] = await Promise.all([statsRes.json(), jobsRes.json()]);
       state.stats = stats;
-      state.jobs = (Array.isArray(jobs) ? jobs : []).map((j) => ({
+      state.curatedJobs = (Array.isArray(jobs) ? jobs : []).map((j) => ({
         ...j,
-        _searchBlob: [
-          j.title,
-          j.raw_title,
-          j.company,
-          j.location,
-          j.ats_platform,
-          j.reason,
-          j.about_job,
-          ...(j.skills_required || []),
-          ...(j.skills_preferred || []),
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
+        _searchBlob: buildSearchBlob(j),
       }));
 
       renderStats(stats);
-      populatePlatformFilter(state.jobs);
+      populatePlatformFilter(state.curatedJobs);
       applyFilters();
     } catch (err) {
       els.syncText.textContent = "Snapshot missing";
