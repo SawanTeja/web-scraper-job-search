@@ -6,7 +6,7 @@
   <title>Job Pipeline Dashboard — Autonomous ATS Scraper &amp; AI Ranker</title>
   <meta
     name="description"
-    content="Live showcase dashboard of an autonomous multi-ATS job scraper and LLM ranking pipeline indexing 2M+ postings across 126K+ career boards."
+    content="Live showcase of an autonomous multi-ATS job scraper and LLM ranking pipeline indexing 2M+ postings across 126K+ career boards."
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,349 +19,279 @@
 <body>
   <div class="page-shell">
     <div class="dashboard-board">
-      <!-- Navy Header Band + Overlapping KPI & Donut Row -->
+      <!-- Deep Navy Header Band + 4 Overlapping White KPI Cards -->
       <header class="hero-band">
         <div class="hero-navy-bg" aria-hidden="true"></div>
 
-        <div class="hero-grid">
-          <!-- Left Zone: Title + 3 Overlapping White KPI Cards -->
-          <div class="hero-left">
-            <div class="hero-heading">
+        <div class="hero-inner">
+          <div class="hero-top-row">
+            <div>
               <h1 class="board-title">JOB PIPELINE DASHBOARD</h1>
               <p class="board-subtitle">Autonomous Multi-ATS Scraper &amp; AI Application Tracker</p>
             </div>
 
-            <div class="kpi-trio">
-              <article class="card kpi-mini">
-                <div class="kpi-mini-head">
-                  <span class="kpi-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                      <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
-                      <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
-                      <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"></path>
-                    </svg>
-                  </span>
-                  <div>
-                    <div class="kpi-mini-title">Indexed</div>
-                    <div class="kpi-mini-sub">Total Jobs Scraped</div>
-                  </div>
-                </div>
-                <div class="kpi-mini-value" id="kpi-indexed">—</div>
-              </article>
-
-              <article class="card kpi-mini">
-                <div class="kpi-mini-head">
-                  <span class="kpi-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="3" y="4" width="18" height="16" rx="2"></rect>
-                      <path d="M7 9h2m4 0h4M7 13h2m4 0h4M7 17h10"></path>
-                    </svg>
-                  </span>
-                  <div>
-                    <div class="kpi-mini-title">Companies</div>
-                    <div class="kpi-mini-sub">ATS Career Boards</div>
-                  </div>
-                </div>
-                <div class="kpi-mini-value" id="kpi-companies">—</div>
-              </article>
-
-              <article class="card kpi-mini">
-                <div class="kpi-mini-head">
-                  <span class="kpi-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="6" y="6" width="12" height="12" rx="2"></rect>
-                      <path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"></path>
-                    </svg>
-                  </span>
-                  <div>
-                    <div class="kpi-mini-title">AI Reviewed</div>
-                    <div class="kpi-mini-sub">LLM Evaluated Roles</div>
-                  </div>
-                </div>
-                <div class="kpi-mini-value" id="kpi-reviewed">—</div>
-              </article>
-            </div>
-          </div>
-
-          <!-- Center-Right Tall Overlapping Donut Card -->
-          <article class="card allocation-card">
-            <div class="card-head-centered">
-              <h2 class="card-title-plain">Filter Allocation</h2>
-              <p class="card-sub">0-Token Pre-Filter vs LLM Breakdown</p>
-            </div>
-            <div id="allocation-donut" class="svg-chart-wrap" aria-label="Filter allocation donut chart"></div>
-          </article>
-
-          <!-- Far-Right Period Label + Overlapping Balance/Matches KPI Card -->
-          <div class="hero-right">
-            <div class="period-block">
-              <div class="period-label">Snapshot</div>
-              <div class="period-value" id="sync-period">—</div>
-              <div class="period-links">
-                <a href="#jobs-section" class="period-link">Jobs</a>
-                <span class="period-sep">·</span>
-                <a
-                  id="repo-link"
-                  href="https://github.com/SawanTeja/web-scraper-job-search"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="period-link"
-                >GitHub ↗</a>
+            <div class="hero-actions">
+              <div class="sync-pill" id="sync-pill" title="Last snapshot published from local SQLite pipeline">
+                <span class="sync-dot" aria-hidden="true"></span>
+                <span id="sync-text">Loading snapshot…</span>
               </div>
+              <a
+                id="repo-link"
+                class="btn btn-navy-outline"
+                href="https://github.com/SawanTeja/web-scraper-job-search"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub ↗
+              </a>
             </div>
-
-            <article class="card kpi-mini kpi-mini-centered">
-              <div class="kpi-mini-title">AI Matches</div>
-              <div class="kpi-mini-sub">High &amp; Medium Ranked</div>
-              <div class="kpi-mini-value" id="kpi-matches">—</div>
-            </article>
           </div>
+
+          <section class="kpi-grid" aria-label="Pipeline Scale Metrics">
+            <article class="card kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+                    <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
+                    <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"></path>
+                  </svg>
+                </span>
+                <div>
+                  <div class="kpi-label">Jobs Indexed</div>
+                  <div class="kpi-sub" id="kpi-indexed-meta">Local SQLite WAL storage</div>
+                </div>
+              </div>
+              <strong class="kpi-value" id="kpi-indexed">—</strong>
+            </article>
+
+            <article class="card kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                    <path d="M7 9h2m4 0h4M7 13h2m4 0h4M7 17h10"></path>
+                  </svg>
+                </span>
+                <div>
+                  <div class="kpi-label">ATS Career Boards</div>
+                  <div class="kpi-sub" id="kpi-companies-meta">Direct public endpoints</div>
+                </div>
+              </div>
+              <strong class="kpi-value" id="kpi-companies">—</strong>
+            </article>
+
+            <article class="card kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+                  </svg>
+                </span>
+                <div>
+                  <div class="kpi-label">0-Token Filtered</div>
+                  <div class="kpi-sub" id="kpi-filtered-meta">Eliminated before LLM spend</div>
+                </div>
+              </div>
+              <strong class="kpi-value" id="kpi-filtered">—</strong>
+            </article>
+
+            <article class="card kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                    <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                  </svg>
+                </span>
+                <div>
+                  <div class="kpi-label">AI-Matched Roles</div>
+                  <div class="kpi-sub" id="kpi-matched-meta">Ranked via Groq &amp; Gemini</div>
+                </div>
+              </div>
+              <strong class="kpi-value" id="kpi-matched">—</strong>
+            </article>
+          </section>
         </div>
       </header>
 
-      <!-- Main Bento Body -->
+      <!-- Main Body -->
       <main class="board-body">
-        <!-- Row 2: 4-Column Bento Grid -->
-        <section class="bento-row-mid" aria-label="Pipeline Analytics">
-          <!-- Col 1: Vertical Column Chart (ATS Boards) -->
-          <article class="card chart-card">
-            <div class="card-head">
-              <h2 class="card-title"><span class="dot"></span>ATS Boards</h2>
-              <p class="card-sub">Tracked Companies by Platform</p>
-            </div>
-            <div id="ats-bars-chart" class="svg-chart-wrap"></div>
-          </article>
+        <!-- 3 Simple View Tabs -->
+        <nav class="view-tabs" role="tablist" aria-label="Dashboard Views">
+          <button class="view-tab active" role="tab" aria-selected="true" data-view="jobs">
+            Curated Jobs <span class="tab-pill" id="tab-jobs-count">0</span>
+          </button>
+          <button class="view-tab" role="tab" aria-selected="false" data-view="analytics">
+            Pipeline &amp; ATS Scale
+          </button>
+          <button class="view-tab" role="tab" aria-selected="false" data-view="architecture">
+            System Architecture
+          </button>
+        </nav>
 
-          <!-- Col 2: Signature Deep Navy Horizontal Bar Card -->
-          <article class="card card-navy chart-card">
-            <div class="card-head card-head-split">
-              <div>
-                <h2 class="card-title"><span class="dot dot-light"></span>Pipeline Funnel</h2>
-                <p class="card-sub">Filtered Stages Across 2M+ Roles</p>
+        <!-- TAB 1: Curated Jobs -->
+        <section id="view-jobs" class="view-panel active" role="tabpanel">
+          <div class="card controls-card">
+            <div class="search-row">
+              <div class="search-box">
+                <svg class="search-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="m20 20-3.5-3.5"></path>
+                </svg>
+                <input
+                  id="search-input"
+                  type="search"
+                  placeholder="Search titles, companies, skills, locations, or ATS..."
+                  autocomplete="off"
+                  aria-label="Search jobs"
+                />
+                <kbd class="kbd-key" aria-hidden="true">/</kbd>
               </div>
-              <div class="inline-legend inline-legend-light">
-                <span><i class="swatch swatch-white"></i>Volume</span>
-                <span><i class="swatch swatch-peri"></i>Share</span>
-              </div>
-            </div>
-            <div id="funnel-bars-chart" class="svg-chart-wrap"></div>
-          </article>
-
-          <!-- Col 3: Donut + Legend (Job Volume by ATS) -->
-          <article class="card chart-card">
-            <div class="card-head">
-              <h2 class="card-title"><span class="dot"></span>ATS Volume</h2>
-              <p class="card-sub">Discovered Postings by Platform</p>
-            </div>
-            <div class="donut-legend-split">
-              <ul id="volume-legend" class="compact-legend"></ul>
-              <div id="volume-donut" class="svg-chart-wrap donut-right"></div>
-            </div>
-          </article>
-
-          <!-- Col 4: Pill Metrics Card (Efficiency vs Queue) -->
-          <article class="card summary-pills-card">
-            <div class="card-head">
-              <h2 class="card-title"><span class="dot"></span>Efficiency</h2>
-              <p class="card-sub">Token Savings &amp; Active Pool</p>
-            </div>
-
-            <div class="metric-group">
-              <div class="metric-group-title">Filter Rate</div>
-              <div class="metric-pill-row">
-                <span>0-Token</span>
-                <span class="val-pill" id="pill-zero-token">—</span>
-              </div>
-              <div class="metric-pill-row">
-                <span>LLM Eval</span>
-                <span class="val-pill" id="pill-llm-pct">—</span>
-              </div>
-            </div>
-
-            <div class="metric-group">
-              <div class="metric-group-title">Active Queue</div>
-              <div class="metric-pill-row">
-                <span>Fresh</span>
-                <span class="val-pill" id="pill-fresh">—</span>
-              </div>
-              <div class="metric-pill-row">
-                <span>Tracked</span>
-                <span class="val-pill" id="pill-tracked">—</span>
-              </div>
-              <div class="metric-pill-row">
-                <span>ATS APIs</span>
-                <span class="val-pill" id="pill-platforms">—</span>
-              </div>
-            </div>
-          </article>
-        </section>
-
-        <!-- Row 3: 3-Column Bento Grid -->
-        <section class="bento-row-bottom" aria-label="Ingestion Trends & Match Yield">
-          <!-- Col 1: Mini Grouped Bar Chart -->
-          <article class="card chart-card">
-            <div class="card-head">
-              <h2 class="card-title"><span class="dot"></span>Published Mix</h2>
-              <p class="card-sub">Curated Roles by Stage</p>
-            </div>
-            <div id="published-bars-chart" class="svg-chart-wrap"></div>
-          </article>
-
-          <!-- Col 2: Wide Dual-Curve Spline Chart -->
-          <article class="card chart-card">
-            <div class="card-head card-head-split">
-              <div>
-                <h2 class="card-title"><span class="dot"></span>Ingestion vs. AI Matches</h2>
-                <p class="card-sub">Daily Scraped Throughput Compared to AI Match Yield</p>
-              </div>
-              <div class="inline-legend">
-                <span><i class="swatch swatch-navy"></i>Scraped</span>
-                <span><i class="swatch swatch-peri-dark"></i>AI Matched</span>
-              </div>
-            </div>
-            <div id="timeline-spline-chart" class="svg-chart-wrap"></div>
-          </article>
-
-          <!-- Col 3: Highest Yield ATS Pill Card -->
-          <article class="card summary-pills-card">
-            <div class="card-head">
-              <h2 class="card-title"><span class="dot"></span>Highest Yield</h2>
-              <p class="card-sub">Top AI Match ATS Sources</p>
-            </div>
-            <div id="highest-yield-list" class="metric-group"></div>
-          </article>
-        </section>
-
-        <!-- Row 4: Curated Jobs Table / Explorer Card -->
-        <section id="jobs-section" class="card jobs-panel" aria-label="Curated Jobs Explorer">
-          <div class="jobs-panel-header">
-            <div>
-              <h2 class="card-title"><span class="dot"></span>Curated &amp; AI-Matched Jobs</h2>
-              <p class="card-sub" id="results-summary">Loading exported jobs…</p>
-            </div>
-
-            <div class="jobs-header-right">
-              <span class="sync-stamp" id="sync-stamp">Synced from local SQLite</span>
-              <button id="arch-toggle-btn" class="btn btn-subtle" type="button">Architecture Notes</button>
-            </div>
-          </div>
-
-          <!-- Collapsible Architecture Drawer (clean, optional, non-intrusive) -->
-          <div id="arch-drawer" class="arch-drawer hidden">
-            <div class="arch-steps">
-              <div class="arch-step-box">
-                <span class="arch-num">01</span>
-                <strong>Direct ATS Ingestion</strong>
-                <p>60-worker HTTPX pool queries 25 public ATS endpoints (126K+ boards) plus Playwright Google discovery.</p>
-              </div>
-              <div class="arch-step-box">
-                <span class="arch-num">02</span>
-                <strong>Local SQLite WAL</strong>
-                <p>1.2 GB local database with composite status/rank indexes and permanent deleted-URL tombstoning.</p>
-              </div>
-              <div class="arch-step-box">
-                <span class="arch-num">03</span>
-                <strong>0-Token Guard</strong>
-                <p>Deterministic title, region, and deep-JD experience (&ge;1 yr) rules filter ~99% of noise before LLM spend.</p>
-              </div>
-              <div class="arch-step-box">
-                <span class="arch-num">04</span>
-                <strong>Multi-Key LLM Ranker</strong>
-                <p>Headless Chromium extracts SPA/iframe JDs; circular Groq &amp; Gemini key rotation scores role fit.</p>
-              </div>
-              <div class="arch-step-box">
-                <span class="arch-num">05</span>
-                <strong>Static Edge Sync</strong>
-                <p><code>python3 main.py --publish</code> pushes allowlisted JSON to <code>gh-pages</code> — $0/mo, zero exposed secrets.</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Filter Toolbar -->
-          <div class="toolbar">
-            <div class="search-box">
-              <svg class="search-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7"></circle>
-                <path d="m20 20-3.5-3.5"></path>
-              </svg>
-              <input
-                id="search-input"
-                type="search"
-                placeholder="Filter by title, company, skill, location, or ATS..."
-                autocomplete="off"
-                aria-label="Search jobs"
-              />
-              <kbd class="kbd-key" aria-hidden="true">/</kbd>
-            </div>
-
-            <div class="toolbar-selects">
-              <select id="rank-select" class="select-input" aria-label="Filter by rank">
-                <option value="ALL">All Ranks</option>
-                <option value="HIGH">HIGH Rank</option>
-                <option value="MEDIUM">MEDIUM Rank</option>
-                <option value="LOW">LOW Rank</option>
-                <option value="UNKNOWN">Unranked</option>
-              </select>
 
               <select id="platform-select" class="select-input" aria-label="Filter by ATS platform">
                 <option value="ALL">All ATS Platforms</option>
               </select>
 
               <select id="sort-select" class="select-input" aria-label="Sort jobs">
-                <option value="best">Best Match</option>
-                <option value="newest">Newest First</option>
-                <option value="company">Company A–Z</option>
+                <option value="best">Sort: Best Match</option>
+                <option value="newest">Sort: Newest First</option>
+                <option value="company">Sort: Company A–Z</option>
               </select>
             </div>
-          </div>
 
-          <div class="scope-bar">
-            <div class="scope-pills" id="scope-pills" role="group" aria-label="Filter by job status">
-              <button class="scope-pill active" data-scope="ALL">All Published</button>
-              <button class="scope-pill" data-scope="active">Active</button>
-              <button class="scope-pill" data-scope="fresh">Fresh</button>
-              <button class="scope-pill" data-scope="tracked">Tracked</button>
-              <button class="scope-pill" data-scope="archived">Archived Matches</button>
-              <button class="scope-pill" data-scope="saved">Saved</button>
+            <div class="filter-rows">
+              <div class="pill-group" id="scope-pills" role="group" aria-label="Filter by scope">
+                <button class="pill active" data-scope="ALL">All Published</button>
+                <button class="pill" data-scope="active">Active Only</button>
+                <button class="pill" data-scope="fresh">Fresh</button>
+                <button class="pill" data-scope="tracked">Tracked</button>
+                <button class="pill" data-scope="archived">Archived Matches</button>
+                <button class="pill" data-scope="saved">Saved</button>
+              </div>
+
+              <div class="pill-group" id="rank-pills" role="group" aria-label="Filter by rank">
+                <button class="pill active" data-rank="ALL">Any Rank</button>
+                <button class="pill" data-rank="HIGH">HIGH</button>
+                <button class="pill" data-rank="MEDIUM">MEDIUM</button>
+                <button class="pill" data-rank="LOW">LOW</button>
+                <button class="pill" data-rank="UNKNOWN">UNRANKED</button>
+              </div>
             </div>
-            <button id="reset-filters-btn" class="reset-link hidden" type="button">Reset filters</button>
-          </div>
 
-          <!-- Structured Job Rows -->
-          <div class="jobs-table-wrap">
-            <div class="jobs-table-head" aria-hidden="true">
-              <span>Rank</span>
-              <span>Role &amp; AI Match Summary</span>
-              <span>Platform</span>
-              <span>Indexed</span>
-              <span class="th-right">Actions</span>
+            <div class="results-bar">
+              <span id="results-summary">Loading jobs…</span>
+              <button id="reset-filters-btn" class="reset-link hidden" type="button">Reset filters</button>
             </div>
-            <div id="jobs-list" class="jobs-list" aria-live="polite"></div>
           </div>
 
-          <div id="empty-state" class="empty-state hidden">
-            <h3>No matching roles</h3>
-            <p>Adjust your keyword or clear active filters to see more postings.</p>
-            <button id="empty-reset-btn" class="btn btn-navy" type="button">Reset Filters</button>
+          <div id="jobs-grid" class="jobs-grid" aria-live="polite"></div>
+
+          <div id="empty-state" class="card empty-state hidden">
+            <h3>No matching jobs</h3>
+            <p>Try broadening your keyword search or clearing active filters.</p>
+            <button id="empty-reset-btn" class="btn btn-navy" type="button">Reset All Filters</button>
           </div>
 
           <div id="load-more-wrap" class="load-more-wrap hidden">
-            <button id="load-more-btn" class="btn btn-subtle" type="button">Load More</button>
+            <button id="load-more-btn" class="btn btn-subtle" type="button">Load More Jobs</button>
+          </div>
+        </section>
+
+        <!-- TAB 2: Pipeline & ATS Scale (2 clean cards only) -->
+        <section id="view-analytics" class="view-panel" role="tabpanel">
+          <div class="analytics-grid">
+            <article class="card card-navy">
+              <div class="panel-head">
+                <h2 class="card-title"><span class="dot dot-light"></span>3-Stage Filter Funnel</h2>
+                <p class="card-sub">How irrelevant postings are eliminated with zero AI tokens before LLM evaluation.</p>
+              </div>
+              <div id="funnel-chart" class="bar-list bar-list-light"></div>
+            </article>
+
+            <article class="card">
+              <div class="panel-head">
+                <h2 class="card-title"><span class="dot"></span>Top ATS Platforms Tracked</h2>
+                <p class="card-sub">Direct public career-board integrations scraped via multi-threaded HTTPX.</p>
+              </div>
+              <div id="ats-chart" class="bar-list"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- TAB 3: System Architecture -->
+        <section id="view-architecture" class="view-panel" role="tabpanel">
+          <article class="card">
+            <div class="panel-head">
+              <h2 class="card-title"><span class="dot"></span>Local-First ETL + Static Edge Publishing</h2>
+              <p class="card-sub">
+                Heavy scraping, Chromium JD extraction, and multi-key LLM inference run locally at zero cloud cost,
+                pushing compact JSON snapshots to GitHub Pages for instant, zero-cold-start delivery.
+              </p>
+            </div>
+
+            <div class="arch-flow" aria-label="Pipeline architecture stages">
+              <div class="arch-node">
+                <span class="arch-step">01 · INGESTION</span>
+                <h3>Direct ATS &amp; Discovery</h3>
+                <p>60-worker HTTPX pool scrapes 25 ATS APIs directly alongside Playwright Google discovery.</p>
+              </div>
+              <div class="arch-arrow" aria-hidden="true">→</div>
+              <div class="arch-node">
+                <span class="arch-step">02 · STORAGE</span>
+                <h3>SQLite WAL + Tombstones</h3>
+                <p>Local SQLite WAL database with composite indexes and deleted-URL tombstoning across 2M+ URLs.</p>
+              </div>
+              <div class="arch-arrow" aria-hidden="true">→</div>
+              <div class="arch-node">
+                <span class="arch-step">03 · 0-TOKEN GUARD</span>
+                <h3>Deterministic Filters</h3>
+                <p>Rule-based title, region, and deep-JD experience (&ge;1 yr) filters drop ~99% of noise locally.</p>
+              </div>
+              <div class="arch-arrow" aria-hidden="true">→</div>
+              <div class="arch-node">
+                <span class="arch-step">04 · AI RANKING</span>
+                <h3>Playwright + Multi-Key LLM</h3>
+                <p>Headless Chromium extracts dynamic JDs; circular Groq &amp; Gemini rotation scores role fit.</p>
+              </div>
+              <div class="arch-arrow" aria-hidden="true">→</div>
+              <div class="arch-node arch-node-navy">
+                <span class="arch-step">05 · EDGE PUBLISH</span>
+                <h3>One-Click GitHub Pages</h3>
+                <p><code>python3 main.py --publish</code> exports allowlisted JSON to <code>gh-pages</code> — $0/mo, zero secrets.</p>
+              </div>
+            </div>
+          </article>
+
+          <div class="decisions-grid">
+            <article class="card decision-card">
+              <h3>Why Direct ATS APIs?</h3>
+              <p>Querying public board endpoints across 126K+ saved companies bypasses search-engine CAPTCHAs and scales to hundreds of companies per minute.</p>
+            </article>
+            <article class="card decision-card">
+              <h3>Why 0-Token Filters First?</h3>
+              <p>Deterministic title, location, and experience checks eliminate ~99% of irrelevant roles in milliseconds before spending any LLM tokens.</p>
+            </article>
+            <article class="card decision-card">
+              <h3>Why Local Compute + Static Edge?</h3>
+              <p>Decoupling stateful scraping and SQLite from a static CDN avoids cloud DB caps, server cold starts, and API key exposure at $0/mo.</p>
+            </article>
+            <article class="card decision-card">
+              <h3>Why Circular Key Rotation?</h3>
+              <p>Separating rolling per-minute TPM cooldowns from hard daily quota exhaustion enables automatic rotation and model fallback.</p>
+            </article>
           </div>
         </section>
 
         <footer class="board-footer">
-          <span>Local ETL (Python · SQLite WAL · Playwright · Groq/Gemini) → Static GitHub Pages Snapshot</span>
+          <span>Python · SQLite WAL · Playwright · Groq/Gemini → Static GitHub Pages Snapshot</span>
           <span id="footer-date-range"></span>
         </footer>
       </main>
     </div>
   </div>
 
-  <!-- Interactive Chart Tooltip -->
-  <div id="chart-tooltip" class="chart-tooltip hidden" role="status" aria-live="polite"></div>
-
-  <!-- Job Detail Inspector Modal -->
+  <!-- Job Detail Modal -->
   <div id="job-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-dialog">
       <div class="modal-top">
