@@ -207,6 +207,42 @@ def collect_stats(conn, remote="origin"):
         "SELECT min(added_at), max(added_at) FROM jobs WHERE added_at IS NOT NULL AND added_at != ''"
     ).fetchone()
 
+    # Daily ingestion timeline (scraped total vs AI-matched yield)
+    timeline_rows = conn.execute(
+        """
+        SELECT
+            substr(added_at, 1, 10) as day,
+            count(*) as total,
+            coalesce(sum(CASE WHEN rank IN ('HIGH', 'MEDIUM', 'LOW') THEN 1 ELSE 0 END), 0) as matched
+        FROM jobs
+        WHERE added_at IS NOT NULL AND length(added_at) >= 10
+        GROUP BY substr(added_at, 1, 10)
+        ORDER BY day ASC
+        """
+    ).fetchall()
+    timeline = [
+        {"date": str(r[0]), "scraped": int(r[1]), "matched": int(r[2])}
+        for r in timeline_rows
+    ]
+
+    # Top ATS platforms by AI-matched role yield
+    matched_plat_rows = conn.execute(
+        """
+        SELECT
+            coalesce(nullif(lower(trim(ats_platform)), ''), 'direct') as plat,
+            count(*) as cnt
+        FROM jobs
+        WHERE rank IN ('HIGH', 'MEDIUM', 'LOW')
+        GROUP BY plat
+        ORDER BY cnt DESC
+        LIMIT 8
+        """
+    ).fetchall()
+    top_matched_platforms = [
+        {"platform": str(r[0]), "matches": int(r[1])}
+        for r in matched_plat_rows
+    ]
+
     remote_url = _get_remote_url(remote=remote)
     pages_url, repo_url = derive_github_pages_url(remote_url)
 
@@ -242,6 +278,8 @@ def collect_stats(conn, remote="origin"):
             "low_matches": rank_counts.get("LOW", 0),
         },
         "platforms": platform_breakdown,
+        "top_matched_platforms": top_matched_platforms,
+        "timeline": timeline,
         "date_range": {
             "earliest": date_row[0] if date_row else None,
             "latest": date_row[1] if date_row else None,
