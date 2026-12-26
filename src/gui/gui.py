@@ -150,6 +150,12 @@ class JobAppWindow(Gtk.ApplicationWindow):
         self.limits_btn.connect("clicked", self.on_check_limits_clicked)
         header_box.append(self.limits_btn)
 
+        self.publish_web_btn = Gtk.Button(label="🌐 Publish Web")
+        self.publish_web_btn.add_css_class("suggested-action")
+        self.publish_web_btn.set_tooltip_text("Export curated jobs & stats and push live showcase to GitHub Pages (gh-pages)")
+        self.publish_web_btn.connect("clicked", self.on_publish_web_clicked)
+        header_box.append(self.publish_web_btn)
+
 
 
         # Delete IGNORE jobs button
@@ -1596,6 +1602,30 @@ class JobAppWindow(Gtk.ApplicationWindow):
     def on_check_limits_clicked(self, button):
         win = GroqLimitsWindowGTK(self)
         win.present()
+
+    def on_publish_web_clicked(self, button):
+        self.publish_web_btn.set_sensitive(False)
+        self.status_label.set_text("🌐 Publishing jobs & live stats to GitHub Pages (gh-pages)...")
+
+        def worker():
+            try:
+                from src.core.publish_web import publish_to_gh_pages
+                res = publish_to_gh_pages(verbose=True)
+
+                def on_done():
+                    self.publish_web_btn.set_sensitive(True)
+                    url = res.get("pages_url") or "gh-pages branch"
+                    self.status_label.set_text(
+                        f"✅ Published {res['published_jobs']:,} jobs to GitHub Pages ({url})"
+                    )
+                GLib.idle_add(on_done)
+            except Exception as e:
+                def on_err():
+                    self.publish_web_btn.set_sensitive(True)
+                    self.status_label.set_text(f"⚠️ Publish error: {e}")
+                GLib.idle_add(on_err)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # --- LLM RANKING LOGIC ---
     def on_reset_rank_clicked(self, button):

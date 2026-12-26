@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATS Job Intelligence — Autonomous Scraper &amp; AI Ranker</title>
+  <meta
+    name="description"
+    content="Live showcase of an autonomous multi-ATS job scraper and multi-key LLM ranking pipeline indexing 2M+ postings across 126K+ career boards."
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">⚡</div>
+        <div>
+          <h1 class="brand-title">ATS Job Intelligence</h1>
+          <p class="brand-subtitle">Autonomous Multi-ATS Scraper &amp; LLM Ranking Pipeline</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="sync-pill" id="sync-pill" title="Snapshot timestamp pushed from local pipeline">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="sync-text">Loading snapshot…</span>
+        </div>
+        <a
+          id="repo-link"
+          class="btn btn-ghost"
+          href="https://github.com/SawanTeja/web-scraper-job-search"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub ↗
+        </a>
+        <button id="theme-toggle" class="btn btn-icon" type="button" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          ☀️
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Hero KPI Strip -->
+    <section class="kpi-grid" aria-label="Pipeline Scale Metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Total Jobs Indexed</span>
+        <strong class="kpi-value" id="kpi-indexed">—</strong>
+        <span class="kpi-meta" id="kpi-indexed-meta">Local SQLite WAL storage</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">ATS Career Boards</span>
+        <strong class="kpi-value" id="kpi-companies">—</strong>
+        <span class="kpi-meta" id="kpi-companies-meta">Direct public ATS endpoints</span>
+      </article>
+      <article class="kpi-card kpi-card-accent">
+        <span class="kpi-label">0-Token Noise Filtered</span>
+        <strong class="kpi-value" id="kpi-filtered">—</strong>
+        <span class="kpi-meta" id="kpi-filtered-meta">Eliminated before LLM spend</span>
+      </article>
+      <article class="kpi-card kpi-card-success">
+        <span class="kpi-label">AI-Matched Roles</span>
+        <strong class="kpi-value" id="kpi-matched">—</strong>
+        <span class="kpi-meta" id="kpi-matched-meta">Ranked via Groq &amp; Gemini</span>
+      </article>
+    </section>
+
+    <!-- Primary View Switcher -->
+    <nav class="view-tabs" role="tablist" aria-label="Dashboard Sections">
+      <button class="view-tab active" role="tab" aria-selected="true" data-view="jobs">
+        💼 Curated Jobs <span class="tab-badge" id="tab-jobs-count">0</span>
+      </button>
+      <button class="view-tab" role="tab" aria-selected="false" data-view="analytics">
+        📊 Pipeline &amp; ATS Scale
+      </button>
+      <button class="view-tab" role="tab" aria-selected="false" data-view="architecture">
+        🏗️ System Architecture
+      </button>
+    </nav>
+
+    <!-- TAB 1: Curated Jobs Explorer -->
+    <section id="view-jobs" class="view-panel active" role="tabpanel">
+      <div class="controls-card">
+        <div class="search-row">
+          <div class="search-input-wrap">
+            <span class="search-icon" aria-hidden="true">🔍</span>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search titles, companies, skills (e.g. intern, python, react, workday)..."
+              autocomplete="off"
+              aria-label="Search jobs"
+            />
+            <kbd class="kbd-hint" aria-hidden="true">/</kbd>
+          </div>
+
+          <select id="platform-select" class="select-control" aria-label="Filter by ATS platform">
+            <option value="ALL">All ATS Platforms</option>
+          </select>
+
+          <select id="sort-select" class="select-control" aria-label="Sort jobs">
+            <option value="best">Sort: Best Match</option>
+            <option value="newest">Sort: Newest First</option>
+            <option value="company">Sort: Company A–Z</option>
+          </select>
+        </div>
+
+        <div class="filter-rows">
+          <div class="pill-group" id="scope-pills" role="group" aria-label="Filter by scope">
+            <button class="pill active" data-scope="ALL">All Published</button>
+            <button class="pill" data-scope="active">Active Only</button>
+            <button class="pill" data-scope="fresh">Fresh / New</button>
+            <button class="pill" data-scope="tracked">Tracked</button>
+            <button class="pill" data-scope="archived">Archived Matches</button>
+            <button class="pill" data-scope="saved">★ Saved</button>
+          </div>
+
+          <div class="pill-group" id="rank-pills" role="group" aria-label="Filter by AI rank">
+            <button class="pill active" data-rank="ALL">Any Rank</button>
+            <button class="pill pill-high" data-rank="HIGH">HIGH</button>
+            <button class="pill pill-medium" data-rank="MEDIUM">MEDIUM</button>
+            <button class="pill pill-low" data-rank="LOW">LOW</button>
+            <button class="pill pill-unknown" data-rank="UNKNOWN">UNRANKED</button>
+          </div>
+        </div>
+
+        <div class="results-bar">
+          <span id="results-summary">Loading jobs…</span>
+          <button id="reset-filters-btn" class="link-btn hidden" type="button">Reset filters</button>
+        </div>
+      </div>
+
+      <div id="jobs-grid" class="jobs-grid" aria-live="polite"></div>
+
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-icon">🔎</div>
+        <h3>No matching jobs</h3>
+        <p>Try broadening your keyword search or clearing active filters.</p>
+        <button id="empty-reset-btn" class="btn btn-primary" type="button">Reset All Filters</button>
+      </div>
+
+      <div id="load-more-wrap" class="load-more-wrap hidden">
+        <button id="load-more-btn" class="btn btn-secondary" type="button">Load More Jobs</button>
+      </div>
+    </section>
+
+    <!-- TAB 2: Pipeline Funnel & ATS Scale -->
+    <section id="view-analytics" class="view-panel" role="tabpanel">
+      <div class="analytics-grid">
+        <article class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>3-Stage Zero-Token &amp; AI Filter Funnel</h2>
+              <p class="panel-desc">Real counts from the local SQLite database showing how noise is eliminated before LLM tokens are spent.</p>
+            </div>
+          </div>
+          <div id="funnel-chart" class="funnel-list"></div>
+        </article>
+
+        <article class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>Top ATS Platforms Tracked</h2>
+              <p class="panel-desc">Direct public career-board integrations scraped via multi-threaded HTTPX without search-engine CAPTCHAs.</p>
+            </div>
+          </div>
+          <div id="ats-chart" class="bar-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 3: System Architecture -->
+    <section id="view-architecture" class="view-panel" role="tabpanel">
+      <article class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>Local-First ETL + Static Edge Publishing Architecture</h2>
+            <p class="panel-desc">
+              Heavy scraping, Chromium JD extraction, and multi-key LLM inference run locally on a laptop with zero cloud compute cost,
+              publishing compact JSON snapshots to GitHub Pages for instant, zero-cold-start global delivery.
+            </p>
+          </div>
+        </div>
+
+        <div class="arch-flow" aria-label="Pipeline architecture stages">
+          <div class="arch-node">
+            <div class="arch-step">01 · INGESTION</div>
+            <h3>Direct ATS &amp; Stealth Discovery</h3>
+            <p>60-worker HTTPX connection pool scrapes 25 ATS APIs directly (Greenhouse, Workday, Lever, Ashby, BambooHR, Keka, etc.) alongside Playwright Google discovery.</p>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">→</div>
+          <div class="arch-node">
+            <div class="arch-step">02 · STORAGE</div>
+            <h3>SQLite WAL + Tombstones</h3>
+            <p>1.2 GB local SQLite database in WAL mode with composite status/rank indexes and permanent deleted-URL tombstoning for instant deduplication across 2M+ URLs.</p>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">→</div>
+          <div class="arch-node">
+            <div class="arch-step">03 · 0-TOKEN GUARD</div>
+            <h3>Deterministic Pre-Filters</h3>
+            <p>Rule-based title, region, career-hub, and deep-JD experience (&ge;1 yr) filters drop ~99% of irrelevant roles in milliseconds using zero LLM tokens.</p>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">→</div>
+          <div class="arch-node">
+            <div class="arch-step">04 · AI RANKING</div>
+            <h3>Playwright + Multi-Key LLM</h3>
+            <p>Headless Chromium extracts dynamic SPA/iframe JDs; circular rotation across Groq &amp; Gemini API keys extracts structured JSON schemas and scores role fit.</p>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">→</div>
+          <div class="arch-node arch-node-highlight">
+            <div class="arch-step">05 · EDGE PUBLISH</div>
+            <h3>One-Click GitHub Pages Sync</h3>
+            <p><code>python main.py --publish</code> exports allowlisted stats &amp; curated jobs to an isolated single-commit <code>gh-pages</code> branch — $0/mo, no secrets exposed.</p>
+          </div>
+        </div>
+      </article>
+
+      <div class="decisions-grid">
+        <article class="decision-card">
+          <h3>Why Direct ATS APIs?</h3>
+          <p>Querying public JSON/HTML board endpoints across 126K+ saved companies eliminates Google Search rate limits, avoids datacenter CAPTCHAs, and scales to hundreds of companies per minute.</p>
+        </article>
+        <article class="decision-card">
+          <h3>Why 0-Token Deterministic Filters First?</h3>
+          <p>Running an LLM on 2M raw jobs would cost thousands of dollars and take weeks. Deterministic title, location, and experience guards eliminate &gt;98% of noise locally before any API call.</p>
+        </article>
+        <article class="decision-card">
+          <h3>Why Local Compute + Static Edge?</h3>
+          <p>Decoupling heavy stateful scraping/SQLite from a read-only static CDN eliminates cloud DB limits, server cold starts, and API key exposure while keeping hosting permanently free.</p>
+        </article>
+        <article class="decision-card">
+          <h3>Why Circular Multi-Key Rotation?</h3>
+          <p>Separating rolling per-minute TPM cooldowns from hard daily TPD/RPD exhaustion allows graceful failover across keys and automatic fallback between Qwen and GPT-OSS / Gemini models.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Built with Python, SQLite WAL, Playwright, Groq/Gemini &amp; Vanilla Web — Hosted for $0 on GitHub Pages.</span>
+      <span id="footer-date-range"></span>
+    </div>
+  </footer>
+
+  <!-- Job Detail Modal -->
+  <div id="job-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <div class="modal-badges" id="modal-badges"></div>
+          <h2 id="modal-title" class="modal-title"></h2>
+          <p id="modal-company" class="modal-company"></p>
+        </div>
+        <button id="modal-close" class="btn btn-icon" type="button" aria-label="Close modal">✕</button>
+      </div>
+
+      <div class="modal-body" id="modal-body"></div>
+
+      <div class="modal-footer">
+        <button id="modal-json-toggle" class="btn btn-ghost" type="button">{ } View Extracted JSON</button>
+        <div class="modal-footer-right">
+          <button id="modal-save-btn" class="btn btn-secondary" type="button">★ Save</button>
+          <a id="modal-apply-link" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">
+            Open ATS Posting ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -12,6 +12,8 @@ Usage:
     python main.py --ai-rank        Stage 3: AI Rank clean jobs from DB (0 browser overhead)
     python main.py --rank           Stream Pipeline: Extract JD -> Filter Immediately -> AI Rank
     python main.py --limits         Check live Groq API token & request limits across all configured keys
+    python main.py --publish        Export curated jobs & stats and push static showcase to GitHub Pages (gh-pages)
+    python main.py --export-web     Export curated jobs & stats locally to web/data/ without pushing
     python main.py --test           Run the automated test suite
 """
 import sys
@@ -58,6 +60,10 @@ def main():
     parser.add_argument("--limits", action="store_true", help="Check live Groq API rate limits & remaining quota across all keys")
     parser.add_argument("--tier1-only", action="store_true", help="Scope 3-stage AI ranking pipeline to Tier 1 (Early Career / Intern) jobs only")
     parser.add_argument("--extractor", choices=["auto", "gemini", "groq"], default=None, help="LLM provider for Stage 1 JD Extraction: auto, gemini, or groq (default: auto)")
+    parser.add_argument("--publish", action="store_true", help="Export jobs & live stats and publish static showcase to GitHub Pages (gh-pages)")
+    parser.add_argument("--export-web", action="store_true", help="Export jobs & live stats locally to web/data/ without git pushing")
+    parser.add_argument("--active-only", action="store_true", help="With --publish/--export-web: only export active (non-NA) jobs")
+    parser.add_argument("--max-jobs", type=int, default=1500, help="With --publish/--export-web: max jobs to export (default: 1500)")
     parser.add_argument("--test", action="store_true", help="Run unit test suite")
 
     args = parser.parse_args()
@@ -71,6 +77,16 @@ def main():
     if args.limits:
         from src.ranking.groq_limits import run_limits_cli
         run_limits_cli()
+        return
+
+    if args.publish or args.export_web:
+        from src.core.publish_web import publish_to_gh_pages
+        publish_to_gh_pages(
+            include_archived_matches=not args.active_only,
+            max_jobs=args.max_jobs,
+            dry_run=args.export_web and not args.publish,
+            verbose=True,
+        )
         return
 
     if args.test:

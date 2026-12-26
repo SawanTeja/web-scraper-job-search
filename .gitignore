@@ -42,4 +42,8 @@ browser_cache/
 # Local Study Guides & Documentation
 Guide/
 
+# Generated static web showcase data (published to gh-pages branch)
+web/data/
+web/.nojekyll
+
 archive_companies.py

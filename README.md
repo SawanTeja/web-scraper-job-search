@@ -131,6 +131,8 @@ All components can be triggered directly via `main.py`:
 | `python main.py --rank` | **Full Pipeline** | Runs Stage 1 ➔ Stage 2 ➔ Stage 3 in a continuous stream pipeline |
 | `python main.py --rank --tier1-only` | **Tier 1 Only Pipeline** | Restricts AI ranking to Tier 1 early career / intern roles to save tokens |
 | `python main.py --limits` | **Groq Quota Inspector** | Live RPD / TPM / TPD quota monitor across all configured Groq keys |
+| `python main.py --publish` | **Publish Showcase Website** | Exports curated jobs & pipeline metrics and pushes static site to `gh-pages` |
+| `python main.py --export-web` | **Local Web Export** | Exports JSON snapshots to `web/data/` for local preview without pushing |
 | `python main.py --backfill` | **Backfill Companies** | Discovers and adds ATS companies from existing database jobs |
 | `python main.py --test` | **Run Test Suite** | Runs automated unit test suite |
 
